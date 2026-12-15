@@ -152,6 +152,10 @@ async function sendOtp(fd: FormData, intent: AuthIntent): Promise<FormState> {
     if (hooked) return fail(hooked, { step: "request" });
     // Unknown number on sign-in: continue to the code step anyway, so the form
     // doesn't reveal which numbers have accounts. Real send failures are logged.
+    // Supabase's per-number resend interval (auth.sms.max_frequency).
+    if (error.code === "over_sms_send_rate_limit") {
+      return fail("A code was just sent to this number. Wait a few seconds, then try again.", { step: "request" });
+    }
     if (!(intent === "signin" && /signups not allowed|user not found/i.test(error.message))) {
       console.error("otp send failed", error.code, error.message);
       return fail("We couldn't send a code right now. Please try again.", { step: "request" });

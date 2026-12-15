@@ -2,7 +2,7 @@
 
 import { lockoutWarnings, type AuthMethodImpact, type AuthSettings } from "@ecom/core";
 import { Alert, Button, Field, Input } from "@ecom/ui";
-import { useActionState, useState } from "react";
+import { startTransition, useActionState, useState } from "react";
 import { saveAuthSettings, type AuthSettingsFormState } from "@/app/actions/auth-settings";
 
 function Toggle({ name, label, description, checked, onChange, disabled }: {
@@ -10,7 +10,9 @@ function Toggle({ name, label, description, checked, onChange, disabled }: {
 }) {
   return (
     <label className="flex items-start gap-3 py-2">
-      <input type="checkbox" name={name} checked={checked} disabled={disabled} onChange={(e) => { onChange(e.target.checked); }} className="mt-1 size-4" />
+      {/* Disabled inputs aren't submitted, so the value travels in a hidden field. */}
+      {checked && <input type="hidden" name={name} value="on" />}
+      <input type="checkbox" checked={checked} disabled={disabled} onChange={(e) => { onChange(e.target.checked); }} className="mt-1 size-4" />
       <span>
         <span className="block text-sm font-medium">{label}</span>
         {description && <span className="block text-xs text-muted-foreground">{description}</span>}
@@ -23,6 +25,14 @@ const n = (x: number) => x.toLocaleString("en-US");
 
 export function AuthSettingsForm({ current, impact }: { current: AuthSettings; impact: AuthMethodImpact }) {
   const [s, setS] = useState<AuthSettings>(current);
+  // After a save, the page re-renders with the stored values: adopt them, but
+  // keep the action state (the "Settings saved" message). Remounting via a key
+  // would drop it.
+  const [synced, setSynced] = useState(current);
+  if (JSON.stringify(synced) !== JSON.stringify(current)) {
+    setSynced(current);
+    setS(current);
+  }
   const [state, action, pending] = useActionState<AuthSettingsFormState, FormData>(saveAuthSettings, { status: "idle" });
   const set = (patch: Partial<AuthSettings>) => { setS((prev) => ({ ...prev, ...patch })); };
 
@@ -30,7 +40,16 @@ export function AuthSettingsForm({ current, impact }: { current: AuthSettings; i
   const phrase = warnings[0]?.confirmationPhrase;
 
   return (
-    <form action={action} className="max-w-2xl space-y-6">
+    // Submit via onSubmit rather than <form action>: React resets a form after
+    // its action, which desyncs controlled checkboxes from state.
+    <form
+      onSubmit={(e) => {
+        e.preventDefault();
+        const fd = new FormData(e.currentTarget);
+        startTransition(() => { action(fd); });
+      }}
+      className="max-w-2xl space-y-6"
+    >
       {state.message && <Alert tone={state.status === "error" ? "error" : state.sync === "failed" ? "warning" : "success"}>{state.message}</Alert>}
 
       <fieldset className="rounded-md border border-border p-4">

@@ -45,8 +45,7 @@ export default async function AuthSettingsPage() {
           {impact.totalCustomers.toLocaleString("en-US")} customers · {impact.both.toLocaleString("en-US")} have both email and phone linked.
         </p>
       </header>
-      {/* key: reset local form state after a successful save re-renders with new values */}
-      <AuthSettingsForm key={JSON.stringify(current)} current={current} impact={impact} />
+      <AuthSettingsForm current={current} impact={impact} />
     </div>
   );
 }

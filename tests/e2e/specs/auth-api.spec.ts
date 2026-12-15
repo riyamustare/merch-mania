@@ -1,7 +1,10 @@
 import { expect, test } from "@playwright/test";
-import { service } from "../lib/admin";
+import { service, flushRedis } from "../lib/admin";
 import { MAILPIT_URL, STAFF_PASSWORD, SUPABASE_ANON_KEY, SUPABASE_URL } from "../lib/env";
 import { waitForEmail } from "../lib/mailpit";
+
+// Each test starts with empty rate-limit buckets and a cold settings cache.
+test.beforeEach(flushRedis);
 
 /** Auth-server behaviour that doesn't need a browser: our hooks + email templates. */
 const headers = { apikey: SUPABASE_ANON_KEY, "content-type": "application/json" };

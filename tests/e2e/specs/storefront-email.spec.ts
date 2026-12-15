@@ -1,6 +1,10 @@
 import { expect, test } from "@playwright/test";
 import { STOREFRONT_URL } from "../lib/env";
 import { firstLink, waitForEmail } from "../lib/mailpit";
+import { flushRedis } from "../lib/admin";
+
+// Each test starts with empty rate-limit buckets and a cold settings cache.
+test.beforeEach(flushRedis);
 
 test.describe("storefront: email + password", () => {
   const email = `e2e-${Date.now()}@example.com`;
@@ -73,8 +77,10 @@ test.describe("storefront: email + password", () => {
     const mail = await waitForEmail("customer7@example.com", { subject: /Reset your password/, since });
     await page.goto(firstLink(mail.HTML, "/auth/confirm"));
     await expect(page).toHaveURL(/\/reset-password$/);
-    await page.getByLabel("New password").fill("NewPassw0rd!");
-    await page.getByLabel("Confirm password").fill("NewPassw0rd!");
+    // Fresh each run: Supabase refuses to "reset" to the current password.
+    const newPassword = `NewPassw0rd-${Date.now()}`;
+    await page.getByLabel("New password").fill(newPassword);
+    await page.getByLabel("Confirm password").fill(newPassword);
     await page.getByRole("button", { name: "Update password" }).click();
     await expect(page).toHaveURL(/\/account$/);
   });

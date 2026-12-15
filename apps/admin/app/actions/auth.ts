@@ -7,6 +7,7 @@ import { redirect } from "next/navigation";
 import { z } from "zod";
 import { LAST_SEEN_COOKIE } from "@/lib/constants";
 import { fail, type FormState } from "@/lib/form-state";
+import { adminOrigin } from "@/lib/origin";
 import { createClient } from "@/lib/supabase";
 
 const GENERIC_LOGIN_ERROR = "Incorrect email or password, or this account has no admin access.";
@@ -99,8 +100,7 @@ export async function startSso(): Promise<void> {
   const provider = process.env.NEXT_PUBLIC_STAFF_SSO_PROVIDER;
   if (provider !== "google" && provider !== "azure") redirect("/login?error=sso_disabled");
   const supabase = await createClient();
-  const h = await headers();
-  const origin = process.env.ADMIN_URL ?? `${h.get("x-forwarded-proto") ?? "http"}://${h.get("host") ?? "localhost:3001"}`;
+  const origin = await adminOrigin();
   const { data, error } = await supabase.auth.signInWithOAuth({
     provider,
     options: { redirectTo: `${origin}/auth/callback`, ...(provider === "azure" ? { scopes: "email" } : {}) },

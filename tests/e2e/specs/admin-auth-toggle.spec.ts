@@ -1,7 +1,10 @@
 import { expect, test, type Page } from "@playwright/test";
-import { resetAuthSettings } from "../lib/admin";
+import { resetAuthSettings, flushRedis } from "../lib/admin";
 import { ADMIN_URL, STOREFRONT_URL, SUPABASE_ANON_KEY, SUPABASE_URL, TEST_OTP, TEST_PHONE_EXISTING } from "../lib/env";
 import { loginStaffWithNewTotp } from "../lib/staff";
+
+// Each test starts with empty rate-limit buckets and a cold settings cache.
+test.beforeEach(flushRedis);
 
 /**
  * Admin disables phone → phone login disappears from the storefront, a stale

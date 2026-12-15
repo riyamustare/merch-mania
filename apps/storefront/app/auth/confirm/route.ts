@@ -1,5 +1,6 @@
 import type { EmailOtpType } from "@supabase/supabase-js";
 import { NextResponse, type NextRequest } from "next/server";
+import { siteOrigin } from "@/lib/origin";
 import { safeNext } from "@/lib/safe-redirect";
 import { createClient } from "@/lib/supabase";
 
@@ -16,16 +17,19 @@ export async function GET(request: NextRequest) {
   const type = searchParams.get("type");
   const next = safeNext(searchParams.get("next"));
 
-  const fail = (code: string) => NextResponse.redirect(new URL(`/login?error=${code}`, request.url));
+  // Redirect on the configured public origin: request.url can report a
+  // different host (e.g. localhost vs 127.0.0.1), which would drop the cookie.
+  const origin = await siteOrigin();
+  const fail = (code: string) => NextResponse.redirect(new URL(`/login?error=${code}`, origin));
   if (!tokenHash || !type || !TYPES.has(type)) return fail("link_invalid");
 
   const supabase = await createClient();
   const { error } = await supabase.auth.verifyOtp({ type, token_hash: tokenHash });
   if (error) {
-    const url = new URL("/login", request.url);
+    const url = new URL("/login", origin);
     url.searchParams.set("error", error.status === 403 ? "hook" : "link_invalid");
     if (error.status === 403) url.searchParams.set("error_description", error.message);
     return NextResponse.redirect(url);
   }
-  return NextResponse.redirect(new URL(next, request.url));
+  return NextResponse.redirect(new URL(next, origin));
 }

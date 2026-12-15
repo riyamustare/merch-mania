@@ -78,3 +78,57 @@ supports 7.
   (`SUPABASE_INTERNAL_IMAGE_REGISTRY=docker.io`).
 - `config.jsonc` holds placeholder Twilio values so local phone OTP works with the `test_otp` numbers.
   Production SMS credentials are configured in the hosted project, never in the repo.
+
+## Phase 2: Authentication
+
+### D14. Which login channel a token came from
+The access-token hook only sees `authentication_method`. Observed against GoTrue: `password` means email +
+password, except a brand-new phone sign-up's first token (also `password`, with no email). `otp` covers
+both SMS and email magic links. `private.login_channel()` maps these to `email` / `phone`, and magic links
+are neutralised with an email template that contains no link or code, so `otp` always means phone.
+Phone + password (not offered in our UI) counts as the email channel.
+
+### D15. Turning a method off refuses new sign-ins; it doesn't kill sessions
+The hook refuses tokens for a disabled method at sign-in. Refresh tokens keep working, so customers who
+are already signed in aren't thrown out mid-checkout. To cut someone off immediately, block the customer
+(D5), which also applies on refresh.
+
+### D16. `auth_settings` is written only through an RPC
+`admin_update_auth_settings()` checks `settings.auth`, computes the lock-out impact, requires the typed
+confirmation when customers would be locked out, and writes the audit entry in the same transaction.
+There is no UPDATE policy on the table, so nothing can skip those steps.
+
+### D17. Three enforcement layers, one source of truth
+The database row is the truth. The storefront UI reads it through a 60s Redis cache that the save
+invalidates; server actions re-check it; the auth hooks enforce it inside Supabase Auth even if someone
+calls the Auth API directly. The Management API sync (hosted only) is belt and braces. When it isn't
+configured, it is skipped and logged, and the hooks still enforce everything.
+
+### D18. Rate limits fail open
+Limits are per IP and per hashed identifier (we never store raw emails/phones in Redis), e.g. password
+sign-in 20 per IP / 5 per account per 15 minutes. If Redis is down we allow the request and log it, rather
+than lock every customer out. Supabase Auth's own rate limits still apply. In production a missing
+Redis *configuration* throws instead of failing open (override: `ALLOW_MISSING_REDIS`), so a
+misconfigured deploy is noticed.
+
+### D19. Staff: TOTP always, idle timeout by cookie
+Every admin page and every permission check requires `aal2`. SSO (Google / Azure) is optional and still
+needs TOTP afterwards. The 30-minute idle timeout uses a plain `admin_last_seen` cookie checked in
+`proxy.ts`. It isn't signed, because forging it only keeps alive a session the holder already has, which they
+could do anyway by making a request every few minutes. `requirePermission(…, { fresh: true })` re-reads the staff row for sensitive
+actions, so a deactivated member is refused immediately instead of when their token expires.
+
+### D20. Separate cookie names per app
+`sb-store-auth-token` and `sb-admin-auth-token`. Browsers share cookies across ports on one host, so
+locally (and on any shared parent domain) the two apps would otherwise overwrite each other's session.
+
+### D21. Public origin comes from config, not the request
+Auth email links and post-confirmation redirects use `SITE_URL` (storefront) / `ADMIN_URL` (admin).
+`request.url` in a Next route handler can report a different host than the browser used, and a redirect
+there silently drops the new session cookie.
+
+### Environment notes (Phase 2)
+- Local `auth.sms.max_frequency` / `auth.email.max_frequency` are 1s and auth rate limits are raised, so
+  tests can resend quickly. Hosted values should stay at Supabase defaults or stricter.
+- Admin forms with controlled checkboxes submit through `onSubmit` + `startTransition` instead of
+  `<form action>`. React 19 resets a form after its action, which left the checkboxes showing stale values.

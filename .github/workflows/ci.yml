@@ -55,7 +55,7 @@ jobs:
           version: latest
       - name: Start Supabase (applies all migrations + seed from scratch)
         run: supabase start -x studio,vector,logflare,imgproxy,supavisor,edge-runtime,postgres-meta
-      - name: Rebuild from scratch (acceptance: `supabase db reset` succeeds)
+      - name: "Rebuild from scratch (acceptance: `supabase db reset` succeeds)"
         run: supabase db reset
       - name: pgTAP tests (schema guarantees + RLS)
         run: supabase test db
@@ -78,6 +78,7 @@ jobs:
       UPSTASH_REDIS_REST_URL: http://127.0.0.1:8079
       UPSTASH_REDIS_REST_TOKEN: local-upstash-token
       SITE_URL: http://127.0.0.1:3000
+      ADMIN_URL: http://127.0.0.1:3001
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4

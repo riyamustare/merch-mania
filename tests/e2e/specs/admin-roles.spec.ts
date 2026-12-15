@@ -1,6 +1,10 @@
 import { expect, test } from "@playwright/test";
 import { ADMIN_URL } from "../lib/env";
 import { loginStaffWithNewTotp, passwordStep } from "../lib/staff";
+import { flushRedis } from "../lib/admin";
+
+// Each test starts with empty rate-limit buckets and a cold settings cache.
+test.beforeEach(flushRedis);
 
 test.describe("admin access control", () => {
   test("unauthenticated visitors are sent to login", async ({ page }) => {
