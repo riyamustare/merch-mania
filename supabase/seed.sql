@@ -223,8 +223,9 @@ cross join lateral (select 999 + ((p.rn * 37) % 200) * 100 as price) base
 cross join lateral (select (array['S','M','L','XL'])[v] as size) sz
 cross join lateral (select (array['Black','White','Navy','Olive','Red'])[1 + (p.rn % 5)] as color) col;
 
+-- Images point at 24 shared placeholders (uploaded by `pnpm db:seed-images`).
 insert into public.product_images (product_id, storage_path, alt, width, height, sort_order)
-select p.id, format('products/%s/%s.webp', p.id, i), p.title || ' image ' || i, 1200, 1200, i
+select p.id, format('placeholders/%s.webp', 1 + (abs(hashtext(p.id::text)) + i * 7) % 24), p.title || ' image ' || i, 1200, 1200, i
 from public.products p cross join generate_series(1, 2) i;
 
 insert into public.inventory_levels (variant_id, location_id, on_hand)
@@ -343,3 +344,14 @@ insert into public.content_blocks (key, type, title, body, sort_order) values
 analyze;
 
 reset app.skip_audit;
+
+-- -----------------------------------------------------------------------------
+-- Local worker wiring (Vault). pg_cron -> pg_net -> edge functions via Kong on
+-- the Docker network. Hosted projects set these once in the SQL editor
+-- (see README → Background workers). Local-only values, not secrets.
+-- -----------------------------------------------------------------------------
+select vault.create_secret('http://supabase_kong_ecom:8000/functions/v1', 'functions_url');
+select vault.create_secret('local-worker-secret', 'worker_secret');
+
+-- Seeding queued revalidations for a storefront that has nothing cached yet.
+select pgmq.purge_queue('storefront_revalidate');

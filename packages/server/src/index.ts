@@ -1,5 +1,5 @@
 export { getRedis } from "./redis";
-export { checkRateLimit, hashIdentifier, rateLimitMessage, LIMITS, type LimitName, type RateLimitResult } from "./ratelimit";
+export { checkRateLimit, isAllowlisted, hashIdentifier, rateLimitMessage, LIMITS, type LimitName, type RateLimitResult } from "./ratelimit";
 export { cached, invalidate, CACHE_KEYS, type CacheKey } from "./cache";
 export { clientIp, requestId } from "./request";
 export {
@@ -8,3 +8,4 @@ export {
   type ProviderSyncInput,
   type ProviderSyncResult,
 } from "./management-api";
+export { revalidateStorefront, type RevalidateResult } from "./revalidate";

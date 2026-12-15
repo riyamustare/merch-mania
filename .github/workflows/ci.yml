@@ -43,7 +43,9 @@ jobs:
       - run: pnpm lint
       - run: pnpm typecheck
       - run: pnpm test
-      - run: pnpm build
+      # The storefront prerenders catalogue pages at build time, so it needs a
+      # database: it is built in the e2e job, against local Supabase.
+      - run: pnpm turbo run build --filter=!@ecom/storefront
 
   database:
     name: Migrations, RLS tests, advisors, type drift
@@ -79,6 +81,8 @@ jobs:
       UPSTASH_REDIS_REST_TOKEN: local-upstash-token
       SITE_URL: http://127.0.0.1:3000
       ADMIN_URL: http://127.0.0.1:3001
+      # Shared with the revalidate-worker edge function (supabase/functions/.env.example).
+      REVALIDATE_SECRET: local-revalidate-secret-0123456789
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
@@ -90,8 +94,14 @@ jobs:
         with:
           version: latest
       - run: docker compose -f infra/docker-compose.dev.yml up -d
-      - run: supabase start -x studio,vector,logflare,imgproxy,supavisor,edge-runtime,postgres-meta
+      # Edge runtime stays on: the revalidation worker is part of the e2e flow.
+      - name: Start Supabase (with the revalidation worker)
+        run: |
+          cp supabase/functions/.env.example supabase/functions/.env
+          supabase start -x studio,vector,logflare,imgproxy,supavisor,postgres-meta
       - run: pnpm install --frozen-lockfile
+      - name: Upload placeholder product images
+        run: pnpm db:seed-images
       - run: pnpm --filter @ecom/e2e exec playwright install --with-deps chromium
       - run: pnpm build
       - run: pnpm --filter @ecom/e2e e2e

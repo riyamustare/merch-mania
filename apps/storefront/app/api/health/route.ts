@@ -1,12 +1,12 @@
 import { createPublicClient } from "@ecom/db/server";
-
-export const dynamic = "force-dynamic";
+import { connection } from "next/server";
 
 /**
  * Liveness + dependency check for load balancers / uptime monitors.
  * Returns 503 if Postgres (via PostgREST) is unreachable.
  */
 export async function GET() {
+  await connection(); // always live, never prerendered
   const started = performance.now();
   try {
     const { error } = await createPublicClient().from("store_settings").select("id").limit(1);

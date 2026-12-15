@@ -3,8 +3,9 @@ import { Redis } from "@upstash/redis";
 import { describe, expect, it, vi } from "vitest";
 import { cached, invalidate, CACHE_KEYS } from "./cache";
 import { providerConfigBody, syncSupabaseAuthProviders } from "./management-api";
-import { checkRateLimit, hashIdentifier, rateLimitMessage } from "./ratelimit";
+import { checkRateLimit, hashIdentifier, isAllowlisted, rateLimitMessage } from "./ratelimit";
 import { clientIp, requestId } from "./request";
+import { revalidateStorefront } from "./revalidate";
 
 // Real Redis behind the Upstash REST protocol (infra/docker-compose.dev.yml, CI service).
 const url = process.env.UPSTASH_REDIS_REST_URL ?? "http://127.0.0.1:8079";
@@ -37,6 +38,13 @@ describe("rate limiting (real Redis)", () => {
   it("identifier buckets are case-insensitive and hashed", () => {
     expect(hashIdentifier(" Jane@Example.com ")).toBe(hashIdentifier("jane@example.com"));
     expect(hashIdentifier("jane@example.com")).not.toContain("jane");
+  });
+
+  it("skips allowlisted IPs (load-test generators) only", () => {
+    expect(isAllowlisted("10.0.0.5", "10.0.0.4, 10.0.0.5")).toBe(true);
+    expect(isAllowlisted("10.0.0.50", "10.0.0.4, 10.0.0.5")).toBe(false);
+    expect(isAllowlisted("10.0.0.5", undefined)).toBe(false);
+    expect(isAllowlisted("10.0.0.5", "")).toBe(false);
   });
 
   it("allows when Redis is not configured", async () => {
@@ -124,5 +132,34 @@ describe("Management API sync", () => {
     expect(await syncSupabaseAuthProviders(input, { env, fetch: http })).toEqual({ status: "failed", httpStatus: 403, error: "nope" });
     const net = vi.fn<typeof fetch>().mockRejectedValue(new Error("ECONNRESET"));
     expect(await syncSupabaseAuthProviders(input, { env, fetch: net })).toEqual({ status: "failed", error: "ECONNRESET" });
+  });
+});
+
+describe("revalidateStorefront", () => {
+  const env = { STOREFRONT_URL: "https://shop.example.com/", REVALIDATE_SECRET: "s3cret-value" };
+  const tag = "product:6d6582e7-aeab-456a-8092-ee530b2052b9";
+
+  it("skips when not configured or nothing valid to send", async () => {
+    expect((await revalidateStorefront([tag], { env: {} })).status).toBe("skipped");
+    expect((await revalidateStorefront(["bogus"], { env })).status).toBe("skipped");
+  });
+
+  it("POSTs normalised tags with the shared secret", async () => {
+    const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(new Response("{}", { status: 200 }));
+    const r = await revalidateStorefront([tag, "home", "home", "bogus"], { env, fetch: fetchMock, requestId: "req-12345678" });
+    expect(r).toEqual({ status: "revalidated", tags: ["home", tag] });
+    const [url, init] = fetchMock.mock.calls[0] ?? [];
+    expect(url).toBe("https://shop.example.com/api/revalidate");
+    const h = new Headers(init?.headers);
+    expect(h.get("authorization")).toBe("Bearer s3cret-value");
+    expect(h.get("x-request-id")).toBe("req-12345678");
+    expect(JSON.parse(init?.body as string)).toEqual({ tags: ["home", tag], mode: "stale" });
+  });
+
+  it("reports failures without throwing", async () => {
+    const http = vi.fn<typeof fetch>().mockResolvedValue(new Response("unauthorized", { status: 401 }));
+    expect(await revalidateStorefront(["home"], { env, fetch: http })).toEqual({ status: "failed", httpStatus: 401, error: "unauthorized" });
+    const net = vi.fn<typeof fetch>().mockRejectedValue(new Error("ECONNREFUSED"));
+    expect(await revalidateStorefront(["home"], { env, fetch: net })).toEqual({ status: "failed", error: "ECONNREFUSED" });
   });
 });

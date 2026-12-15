@@ -132,3 +132,85 @@ there silently drops the new session cookie.
   tests can resend quickly. Hosted values should stay at Supabase defaults or stricter.
 - Admin forms with controlled checkboxes submit through `onSubmit` + `startTransition` instead of
   `<form action>`. React 19 resets a form after its action, which left the checkboxes showing stale values.
+
+## Phase 3: Catalog and storefront browsing
+
+### D22. Every browse page is a cached page; tags say when it changes
+The storefront uses Next Cache Components. Catalogue data is read in `'use cache'` functions tagged
+`catalog`, `categories`, `home`, `search`, `settings`, `product:<id>` and `category:<id>`. Home,
+category, product, filtered category and search pages are all ISR pages, generated on first visit and
+served with `s-maxage` so the CDN keeps them too. `cacheLife` is a safety net only (`catalog`: 1h
+revalidate, `search`: 5 min). Freshness comes from tag revalidation (D24).
+
+### D23. Filtered views and searches are keyed by their canonical query string
+`/c/<slug>?size=M&brand=Acme` and `/search?q=…` keep their public URLs. `proxy.ts` parses the params
+(`parseCatalogParams`: sorted, deduped, invalid values dropped) and rewrites to
+`/c/<slug>/f/<canonical-qs>` or `/search/r/<canonical-qs>`. Param order, blank form fields and `utm_*`
+therefore share one cache entry, and junk-only URLs get the default page. The routes 404 unless the key is
+already canonical, so they can't be used to mint aliases. Before this change these views were rendered per
+request and marked `no-store`, and a single Node instance saturated at about 150 req/s in the load test.
+
+Two consequences:
+- Pagination, sort and "Clear" use plain `<a>` links. The client router doesn't know about the rewrite
+  and would reuse the static page.
+- Search rate limiting moved into `proxy.ts` (429 + `Retry-After`), because a cached page can't count
+  requests. Repeats served by the CDN never reach the limiter, which is fine: they cost nothing.
+
+### D24. Revalidation: statement triggers → pgmq → edge worker → `/api/revalidate`
+Statement-level triggers on products, variants, images, product categories, categories, content and
+inventory compute the affected tags and enqueue them in pgmq (`storefront_revalidate`). Bulk changes of
+more than 200 products collapse to `catalog`. pg_cron checks every 5 seconds and, only when messages are
+visible, calls the `revalidate-worker` edge function through `pg_net`. The worker dedupes the tags into
+one call to `/api/revalidate` (Bearer `REVALIDATE_SECRET`), then acks. On failure it retries with
+exponential backoff (10s … 10 min); after 8 attempts the message is archived (the dead-letter queue).
+Measured end to end locally: about 5 seconds from commit to fresh page.
+- Hosted projects need two Vault secrets: `functions_url` and `worker_secret` (the same value as the
+  function's `WORKER_SECRET`). Without them `invoke_worker` is a no-op, and messages wait in the queue.
+- The worker uses plain `fetch` to PostgREST, not supabase-js. It has no npm imports, so it boots
+  anywhere, including networks that block the npm CDN.
+- Admin saves (Phase 5) can also call `revalidateStorefront()` directly for instant feedback. The queue
+  remains the guarantee.
+
+### D25. Stock on listings is a flag, live numbers come from an endpoint
+Raw inventory stays staff-only (D8). `product_stock.in_stock` is a public boolean, maintained by
+triggers on inventory and variants. It is only rewritten (and only revalidates pages) when it flips, so
+ordinary stock movements don't churn the cache. The product page's exact price and "only 3 left" come
+from `/api/products/<id>/availability` (`s-maxage=5`), so cached HTML never shows stale stock.
+
+### D26. Search: full-text first, fuzzy only as a fallback
+`websearch_to_tsquery` over a weighted tsvector handles normal searches precisely. Only when it finds
+nothing do we fall back to trigram `word_similarity`, and the page says "showing close matches".
+Trigram-OR on every query returned hundreds of loose matches for "leather jacket".
+
+### D27. Offset pagination, capped
+Listings use offset pagination with a cap of 48 per page and 200 pages (offset ≤ 10,000). Shoppers rarely go
+past page 5, and page links are cacheable URLs. Keyset pagination would complicate sorting by price
+and relevance for no visible gain at this catalogue size.
+
+### D28. Soft 404s for unknown slugs
+With partial prerendering, `notFound()` inside an on-demand page responds 200 with
+`<meta name="robots" content="noindex">` the first time, and 404 once the result is cached. Search
+engines treat it as a 404. Unknown product pages are cached for minutes, not hours, so a product published
+later appears quickly.
+
+### D29. On-demand pages are cached in memory, not on disk; multi-instance needs a shared cache
+`experimental.isrFlushToDisk: false` with a 256 MB LRU (`cacheMaxMemorySize`). Search keys are
+unbounded, so disk entries would grow forever. Evicted pages are simply re-rendered. Each instance has
+its own cache, so a revalidation call only reaches one instance. When self-hosting more than one
+instance, configure a shared `cacheHandler` (e.g. Redis) before going live. Managed platforms
+(Vercel) handle this already.
+
+### D30. The browse target is met with a CDN in front, which production requires
+Load test results are in `tests/load/README.md`. One storefront process serves about 250 req/s of
+cached pages (a single Node event loop), which is not 3,000 shoppers. The design relies on every browse
+response being CDN-cacheable (D22, D23), on the live availability call's 5-second edge TTL, and on
+horizontal instances for misses. The local run reproduces that with nginx in the CDN's role.
+
+### Environment notes (Phase 3)
+- Local image transformations are off (`config.jsonc`). The CLI's imgproxy image fails to start, so the
+  image loader serves the original WebP. Set `NEXT_PUBLIC_SUPABASE_IMAGE_TRANSFORMS=true` where
+  Supabase image transformations are available (hosted Pro plan).
+- The storefront build prerenders catalogue pages, so `pnpm build` needs a running database. CI builds the
+  storefront in the e2e job.
+- `RATE_LIMIT_ALLOWLIST` (comma-separated IPs) exempts load generators from rate limits. Never set it to
+  a range shoppers can come from.

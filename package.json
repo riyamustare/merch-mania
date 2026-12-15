@@ -2,7 +2,9 @@
   "name": "ecom",
   "private": true,
   "packageManager": "pnpm@10.0.0",
-  "engines": { "node": ">=22" },
+  "engines": {
+    "node": ">=22"
+  },
   "scripts": {
     "build": "turbo run build",
     "dev": "turbo run dev",
@@ -13,9 +15,11 @@
     "db:reset": "supabase db reset",
     "db:test": "supabase test db",
     "db:types": "supabase gen types typescript --local --schema public > packages/db/src/database.types.ts",
-    "db:lint": "supabase db lint --level warning"
+    "db:lint": "supabase db lint --level warning",
+    "db:seed-images": "node scripts/seed-images.mjs"
   },
   "devDependencies": {
+    "sharp": "0.35.6",
     "turbo": "^2.11.14",
     "typescript": "~6.0.3"
   }

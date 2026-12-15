@@ -150,9 +150,12 @@
     },
 
     // Image transformation API is available to Supabase Pro plan.
-    // "image_transformation": {
-    //   "enabled": true
-    // },
+    // Image transformations (resized WebP) are used by the storefront's next/image loader when
+    // NEXT_PUBLIC_SUPABASE_IMAGE_TRANSFORMS=true (hosted Pro projects). Off locally: the CLI's
+    // imgproxy image fails to start here, so the loader serves the original files instead.
+    "image_transformation": {
+      "enabled": false
+    },
 
     // Store analytical data in S3 for running ETL jobs over Iceberg Catalog
     // This feature is only available on the hosted platform.
@@ -476,6 +479,12 @@
     "port": 54327,
     // Configure one of the supported backends: `postgres`, `bigquery`.
     "backend": "postgres"
+  },
+
+  // Edge functions. Workers are called by pg_cron with a shared secret
+  // (x-worker-secret), not a user JWT.
+  "functions": {
+    "revalidate-worker": { "verify_jwt": false }
   },
 
   // Experimental features may be deprecated any time

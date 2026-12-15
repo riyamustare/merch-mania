@@ -661,6 +661,26 @@ isOneToOne: false
       referencedColumns: ["id"]
     }
                   ]
+                },"product_stock": {
+                  Row: {
+                    "in_stock": boolean,"product_id": string,"updated_at": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "in_stock"?: boolean,"product_id": string,"updated_at"?: string
+                  }
+                  Update: {
+                    "in_stock"?: boolean,"product_id"?: string,"updated_at"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "product_stock_product_id_fkey"
+      columns: ["product_id"]
+isOneToOne: true
+      referencedRelation: "products"
+      referencedColumns: ["id"]
+    }
+                  ]
                 },"product_variants": {
                   Row: {
                     "compare_at_cents": number | null,"created_at": string,"id": string,"is_active": boolean,"options": NonNullable<Json>,"price_cents": number,"product_id": string,"sku": string,"sort_order": number,"title": string,"updated_at": string,"weight_g": number
@@ -888,11 +908,43 @@ isOneToOne: false
 "auth_method_impact":
 { Args: Record<PropertyKey, never>; Returns: Json
                            },
+"catalog_facets":
+{ Args: { "p_category_slug": string }; Returns: Json
+                           },
+"catalog_product":
+{ Args: { "p_slug": string }; Returns: Json
+                           },
+"catalog_products":
+{ Args: { "p_brands"?: (string)[],"p_category_slug"?: string,"p_in_stock"?: boolean,"p_limit"?: number,"p_offset"?: number,"p_options"?: Json,"p_price_max"?: number,"p_price_min"?: number,"p_query"?: string,"p_sort"?: string }; Returns: Json
+                           },
+"catalog_sitemap":
+{ Args: Record<PropertyKey, never>; Returns: Json
+                           },
 "hook_before_user_created":
 { Args: { "event": Json }; Returns: Json
                            },
 "hook_custom_access_token":
 { Args: { "event": Json }; Returns: Json
+                           },
+"product_availability":
+{ Args: { "p_product_id": string }; Returns: Json
+                           },
+"revalidation_queue_ack":
+{ Args: { "p_msg_ids": (number)[] }; Returns: undefined
+                           },
+"revalidation_queue_dead_letter":
+{ Args: { "p_msg_ids": (number)[] }; Returns: undefined
+                           },
+"revalidation_queue_read":
+{ Args: { "p_qty"?: number,"p_visibility_seconds"?: number }; Returns: {
+              "msg_id": number,"read_ct": number,"request_id": string,"tags": (string)[]
+            }[]
+                           },
+"revalidation_queue_retry":
+{ Args: { "p_delay_seconds": number,"p_msg_ids": (number)[] }; Returns: undefined
+                           },
+"search_suggestions":
+{ Args: { "p_limit"?: number,"p_query": string }; Returns: Json
                            },
 "staff_record_login":
 { Args: Record<PropertyKey, never>; Returns: undefined

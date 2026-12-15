@@ -19,6 +19,8 @@ export const LIMITS = {
   "auth.password_reset": { ip: [10, "1 h"], id: [3, "1 h"] },
   "admin.login": { ip: [20, "15 m"], id: [5, "15 m"] },
   "admin.mfa_verify": { ip: [30, "15 m"], id: [10, "15 m"] },
+  // Search + suggestions (typing fires a request per pause). Per IP only.
+  "catalog.search": { ip: [120, "1 m"], id: [120, "1 m"] },
 } as const satisfies Record<string, { ip: readonly [number, Window]; id: readonly [number, Window] }>;
 export type LimitName = keyof typeof LIMITS;
 
@@ -44,12 +46,21 @@ function limiter(redis: Redis, key: string, [tokens, window]: readonly [number, 
   return l;
 }
 
+/**
+ * IPs exempt from rate limits (`RATE_LIMIT_ALLOWLIST`, comma-separated), e.g.
+ * the load-test generators on staging. Never put shared or proxy IPs here.
+ */
+export function isAllowlisted(ip: string, raw = process.env.RATE_LIMIT_ALLOWLIST): boolean {
+  if (!raw) return false;
+  return raw.split(",").some((entry) => entry.trim() === ip);
+}
+
 export async function checkRateLimit(
   name: LimitName,
   input: { ip: string; identifier?: string | undefined },
   redis: Redis | null = getRedis(),
 ): Promise<RateLimitResult> {
-  if (!redis) return { ok: true, retryAfterSeconds: 0 };
+  if (!redis || isAllowlisted(input.ip)) return { ok: true, retryAfterSeconds: 0 };
   const cfg = LIMITS[name];
   try {
     const checks = [limiter(redis, `${name}:ip`, cfg.ip).limit(input.ip)];
