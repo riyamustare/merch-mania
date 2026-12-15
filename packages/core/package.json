@@ -1,0 +1,21 @@
+{
+  "name": "@ecom/core",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Pure domain logic (no I/O): money, pricing, delivery resolution, order state machine.",
+  "exports": { ".": "./src/index.ts" },
+  "scripts": {
+    "lint": "eslint .",
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run --coverage"
+  },
+  "devDependencies": {
+    "@ecom/config": "workspace:*",
+    "@types/node": "^26.6.12",
+    "@vitest/coverage-v8": "^5.1.2",
+    "eslint": "^10.17.0",
+    "typescript": "~6.0.3",
+    "vitest": "^5.1.2"
+  }
+}

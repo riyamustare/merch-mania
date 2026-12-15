@@ -1,0 +1,104 @@
+-- Shared helpers for pgTAP tests. Included with \ir from each *.test.sql file;
+-- everything is created inside the test transaction and rolled back.
+create extension if not exists pgtap with schema extensions;
+set search_path = public, extensions;
+
+create schema if not exists tests;
+grant usage on schema tests to anon, authenticated;
+
+-- Creates an auth user (the auth trigger creates the matching profile).
+create or replace function tests.create_user(p_email text, p_phone text default null)
+returns uuid
+language plpgsql
+as $$
+declare
+  v_id uuid := gen_random_uuid();
+begin
+  insert into auth.users (instance_id, id, aud, role, email, phone, email_confirmed_at, raw_app_meta_data, raw_user_meta_data, created_at, updated_at)
+  values ('00000000-0000-0000-0000-000000000000', v_id, 'authenticated', 'authenticated', p_email, p_phone, now(),
+          '{"provider":"email","providers":["email"]}', '{}', now(), now());
+  return v_id;
+end;
+$$;
+
+create or replace function tests.make_staff(p_user uuid, p_role text, p_active boolean default true)
+returns void
+language sql
+as $$
+  insert into public.staff_members (user_id, role_id, is_active)
+  select p_user, r.id, p_active from public.staff_roles r where r.name = p_role;
+$$;
+
+-- Builds JWT claims exactly as Supabase Auth would, by running the real
+-- custom access token hook, then switches to the `authenticated` role.
+create or replace function tests.authenticate_as(p_user uuid, p_aal text default 'aal2')
+returns void
+language plpgsql
+as $$
+declare
+  v_event jsonb;
+begin
+  perform set_config('role', 'postgres', true);
+  v_event := public.hook_custom_access_token(jsonb_build_object(
+    'user_id', p_user,
+    'claims', jsonb_build_object('sub', p_user, 'role', 'authenticated', 'aud', 'authenticated', 'aal', p_aal)));
+  if v_event ? 'error' then
+    raise exception 'token refused: %', v_event -> 'error' ->> 'message';
+  end if;
+  perform set_config('request.jwt.claims', (v_event -> 'claims')::text, true);
+  perform set_config('role', 'authenticated', true);
+end;
+$$;
+
+-- Authenticate with arbitrary (e.g. forged/stale) claims, bypassing the hook.
+create or replace function tests.authenticate_with_claims(p_claims jsonb)
+returns void
+language plpgsql
+as $$
+begin
+  perform set_config('role', 'postgres', true);
+  perform set_config('request.jwt.claims', p_claims::text, true);
+  perform set_config('role', 'authenticated', true);
+end;
+$$;
+
+create or replace function tests.as_anon()
+returns void
+language plpgsql
+as $$
+begin
+  perform set_config('role', 'postgres', true);
+  perform set_config('request.jwt.claims', '{"role":"anon"}', true);
+  perform set_config('role', 'anon', true);
+end;
+$$;
+
+create or replace function tests.as_postgres()
+returns void
+language plpgsql
+as $$
+begin
+  perform set_config('role', 'postgres', true);
+  perform set_config('request.jwt.claims', '', true);
+end;
+$$;
+
+-- Minimal order for a profile (inserted as postgres; customers can't insert orders).
+create or replace function tests.create_order(p_profile uuid)
+returns uuid
+language plpgsql
+as $$
+declare
+  v_id uuid;
+begin
+  insert into public.orders (profile_id, payment_provider, shipping_address, subtotal_cents, total_cents, currency, idempotency_key)
+  values (p_profile, 'cod', '{"line1":"1 Test St"}', 1000, 1000, 'USD', gen_random_uuid())
+  returning id into v_id;
+  insert into public.order_events (order_id, type, is_public) values (v_id, 'order.placed', true);
+  insert into public.order_events (order_id, type, is_public, payload) values (v_id, 'note.internal', false, '{"note":"fraud check"}');
+  insert into public.payments (order_id, provider, amount_cents, currency) values (v_id, 'cod', 1000, 'USD');
+  return v_id;
+end;
+$$;
+
+grant execute on all functions in schema tests to anon, authenticated;

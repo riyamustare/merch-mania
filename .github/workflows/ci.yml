@@ -1,0 +1,58 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  TURBO_TELEMETRY_DISABLED: 1
+  NEXT_TELEMETRY_DISABLED: 1
+
+jobs:
+  checks:
+    name: Lint, typecheck, unit tests, build
+    runs-on: ubuntu-latest
+    env:
+      # Build-time only; health checks are not exercised here.
+      NEXT_PUBLIC_SUPABASE_URL: http://127.0.0.1:54321
+      NEXT_PUBLIC_SUPABASE_ANON_KEY: ci-placeholder-anon-key-not-a-secret
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm lint
+      - run: pnpm typecheck
+      - run: pnpm test
+      - run: pnpm build
+
+  database:
+    name: Migrations, RLS tests, advisors, type drift
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: supabase/setup-cli@v1
+        with:
+          version: latest
+      - name: Start Supabase (applies all migrations + seed from scratch)
+        run: supabase start -x studio,vector,logflare,imgproxy,supavisor,edge-runtime,postgres-meta
+      - name: Rebuild from scratch (acceptance: `supabase db reset` succeeds)
+        run: supabase db reset
+      - name: pgTAP tests (schema guarantees + RLS)
+        run: supabase test db
+      - name: plpgsql lint
+        run: supabase db lint --level warning --fail-on warning
+      - name: Supabase security & performance advisors
+        run: supabase db advisors --level warn --fail-on warn
+      - name: Generated types are up to date
+        run: |
+          supabase gen types typescript --local --schema public > packages/db/src/database.types.ts
+          git diff --exit-code -- packages/db/src/database.types.ts
