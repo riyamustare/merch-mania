@@ -100,10 +100,12 @@ select lives_ok($$ update public.store_settings set store_name = 'Admin store' $
 
 -- ---------------------------------------------------------------- Owner
 select tests.authenticate_as(:'owner');
-select lives_ok($$ update public.auth_settings set email_signup_enabled = false $$, 'owner can switch email to grace mode');
+select lives_ok($$ select public.admin_update_auth_settings(true, true, false, true, true, true, true) $$,
+  'owner can switch email to grace mode');
 select ok((select count(*) from public.audit_log where entity_type = 'auth_settings' and actor_id = auth.uid()) > 0,
   'auth settings change is audit-logged with the actor');
-select throws_ok($$ update public.auth_settings set email_enabled = false, phone_enabled = false, phone_signup_enabled = false $$,
+update public.auth_settings set signup_enabled = false; -- no direct UPDATE policy: filtered
+select throws_ok($$ select public.admin_update_auth_settings(false, false, false, false, true, true, true, 'DISABLE EMAIL') $$,
   '23514', null, 'owner cannot disable both login methods');
 
 -- ---------------------------------------------------------------- Deactivation is immediate
@@ -126,6 +128,7 @@ select is((select total_cents from public.orders where id = :'order_id'), 1000, 
 select isnt((select full_name from public.profiles where id = :'cust'), 'analyst was here', 'analyst could not edit customers');
 select is((select phone_enabled from public.auth_settings), true, 'admin could not change auth settings');
 select is((select email_signup_enabled from public.auth_settings), false, 'owner change persisted');
+select is((select signup_enabled from public.auth_settings), true, 'direct UPDATE of auth_settings is not possible (RPC only)');
 
 select * from finish();
 rollback;

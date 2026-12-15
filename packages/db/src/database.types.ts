@@ -861,11 +861,41 @@ isOneToOne: false
             [_ in never]: never
           }
           Functions: {
-            "hook_before_user_created":
+            "admin_log_auth_provider_sync":
+{ Args: { "p_result": Json }; Returns: undefined
+                           },
+"admin_update_auth_settings":
+{ Args: { "p_confirmation"?: string,"p_email_enabled": boolean,"p_email_signup_enabled": boolean,"p_phone_enabled": boolean,"p_phone_signup_enabled": boolean,"p_require_email_verification": boolean,"p_require_phone_verification": boolean,"p_signup_enabled": boolean }; Returns: {
+              "created_at": string,
+"email_enabled": boolean,
+"email_signup_enabled": boolean,
+"id": boolean,
+"phone_enabled": boolean,
+"phone_signup_enabled": boolean,
+"require_email_verification": boolean,
+"require_phone_verification": boolean,
+"signup_enabled": boolean,
+"staff_sso_domains": (string)[],
+"updated_at": string,
+"updated_by": string | null
+            }
+                          SetofOptions: {
+        from: "*"
+        to: "auth_settings"
+        isOneToOne: true
+        isSetofReturn: false
+      } },
+"auth_method_impact":
+{ Args: Record<PropertyKey, never>; Returns: Json
+                           },
+"hook_before_user_created":
 { Args: { "event": Json }; Returns: Json
                            },
 "hook_custom_access_token":
 { Args: { "event": Json }; Returns: Json
+                           },
+"staff_record_login":
+{ Args: Record<PropertyKey, never>; Returns: undefined
                            }
           }
           Enums: {

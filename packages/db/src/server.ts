@@ -14,13 +14,26 @@ export interface CookieAdapter {
  * The app passes a cookie adapter (Next's `cookies()`), keeping this package
  * framework-agnostic.
  */
-export function createServerClient(cookies: CookieAdapter, opts: { requestId?: string } = {}) {
+export function createServerClient(
+  cookies: CookieAdapter,
+  opts: { requestId?: string; cookieName?: string; secureCookies?: boolean } = {},
+) {
   const env = readPublicEnv();
   return createSsrClient<Database>(env.NEXT_PUBLIC_SUPABASE_URL, env.NEXT_PUBLIC_SUPABASE_ANON_KEY, {
     cookies,
+    // Distinct cookie names per app: storefront and admin sessions never mix,
+    // even where they share a cookie scope (e.g. localhost:3000 / :3001).
+    cookieOptions: {
+      ...(opts.cookieName ? { name: opts.cookieName } : {}),
+      sameSite: "lax",
+      secure: opts.secureCookies ?? process.env.NODE_ENV === "production",
+      path: "/",
+    },
     global: { headers: opts.requestId ? { "x-request-id": opts.requestId } : {} },
   });
 }
+
+export type ServerSupabaseClient = ReturnType<typeof createServerClient>;
 
 /** Cookie-less anon client for cacheable public reads (ISR / route handlers). */
 export function createPublicClient() {

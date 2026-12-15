@@ -1,0 +1,17 @@
+{
+  "name": "@ecom/e2e",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "e2e": "playwright test --trace off",
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "devDependencies": {
+    "@ecom/config": "workspace:*",
+    "@playwright/test": "1.63.0",
+    "@supabase/supabase-js": "^2.120.0",
+    "@types/node": "^26.6.12",
+    "typescript": "~6.0.3"
+  }
+}

@@ -227,17 +227,17 @@
 
     "rate_limit": {
       // Number of emails that can be sent per hour. Requires auth.email.smtp to be enabled.
-      "email_sent": 2,
+      "email_sent": 100,
       // Number of SMS messages that can be sent per hour. Requires auth.sms to be enabled.
-      "sms_sent": 30,
+      "sms_sent": 300,
       // Number of anonymous sign-ins that can be made per hour per IP address. Requires enable_anonymous_sign_ins = true.
       "anonymous_users": 30,
       // Number of sessions that can be refreshed in a 5 minute interval per IP address.
       "token_refresh": 150,
       // Number of sign up and sign-in requests that can be made in a 5 minute interval per IP address (excludes anonymous users).
-      "sign_in_sign_ups": 30,
+      "sign_in_sign_ups": 300,
       // Number of OTP / Magic link verifications that can be made in a 5 minute interval per IP address.
-      "token_verifications": 30,
+      "token_verifications": 300,
       // Number of Web3 logins that can be made in a 5 minute interval per IP address.
       "web3": 30
     },
@@ -281,13 +281,15 @@
       //   "sender_name": "Admin"
       // },
 
-      // Uncomment to customize email template
-      // "template": {
-      //   "invite": {
-      //     "subject": "You have been invited",
-      //     "content_path": "./supabase/templates/invite.html"
-      //   }
-      // },
+      // Token-hash links go to the storefront's /auth/confirm route (SSR-friendly).
+      // magic_link deliberately has no link/code: email login is password-only.
+      // Mirror these in the hosted project's Auth → Email Templates.
+      "template": {
+        "confirmation": { "subject": "Confirm your email", "content_path": "./supabase/templates/confirmation.html" },
+        "recovery": { "subject": "Reset your password", "content_path": "./supabase/templates/recovery.html" },
+        "email_change": { "subject": "Confirm your new email", "content_path": "./supabase/templates/email_change.html" },
+        "magic_link": { "subject": "Sign-in request", "content_path": "./supabase/templates/magic_link.html" }
+      },
 
       // Uncomment to customize notification email template
       // "notification": {
