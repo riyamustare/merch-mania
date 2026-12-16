@@ -1,10 +1,11 @@
 import Link from "next/link";
 import { getCategories, getStoreInfo } from "@/lib/catalog";
+import { CartBadge } from "@/components/cart/cart-badge";
 import { SearchBox } from "./search-box";
 
 /**
  * Site header. Only cached catalog data and no cookies, so it's part of every
- * page's static shell. (Signed-in state lives on /account, not here.)
+ * page's static shell. The cart badge reads a cookie in the browser.
  */
 export async function SiteHeader() {
   const [store, categories] = await Promise.all([getStoreInfo(), getCategories()]);
@@ -17,7 +18,10 @@ export async function SiteHeader() {
         <div className="order-3 w-full sm:order-none sm:w-auto sm:flex-1">
           <SearchBox />
         </div>
-        <Link href="/account" className="ml-auto text-sm hover:underline sm:ml-0">Account</Link>
+        <div className="ml-auto flex items-center gap-4 sm:ml-0">
+          <Link href="/account" className="text-sm hover:underline">Account</Link>
+          <CartBadge />
+        </div>
       </div>
       <nav aria-label="Categories" className="mx-auto max-w-6xl overflow-x-auto px-4">
         <ul className="flex gap-5 whitespace-nowrap pb-2 text-sm">

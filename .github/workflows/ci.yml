@@ -28,6 +28,10 @@ jobs:
           SRH_MODE: env
           SRH_TOKEN: local-upstash-token
           SRH_CONNECTION_STRING: redis://redis:6379
+      stripe-mock:
+        # Stripe's API mock: the payment provider tests create real PaymentIntents against it.
+        image: stripe/stripe-mock:latest
+        ports: ["12111:12111"]
     env:
       # Build-time only; health checks are not exercised here.
       NEXT_PUBLIC_SUPABASE_URL: http://127.0.0.1:54321
@@ -83,6 +87,12 @@ jobs:
       ADMIN_URL: http://127.0.0.1:3001
       # Shared with the revalidate-worker edge function (supabase/functions/.env.example).
       REVALIDATE_SECRET: local-revalidate-secret-0123456789
+      # Card payments go to stripe-mock (started by infra/docker-compose.dev.yml).
+      # Webhooks are signed by the tests with STRIPE_WEBHOOK_SECRET from
+      # supabase/functions/.env.example.
+      STRIPE_SECRET_KEY: sk_test_123
+      STRIPE_API_BASE: http://127.0.0.1:12111
+      NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY: pk_test_123
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
@@ -94,8 +104,8 @@ jobs:
         with:
           version: latest
       - run: docker compose -f infra/docker-compose.dev.yml up -d
-      # Edge runtime stays on: the revalidation worker is part of the e2e flow.
-      - name: Start Supabase (with the revalidation worker)
+      # Edge runtime stays on: the revalidation worker and the Stripe webhook are part of the e2e flow.
+      - name: Start Supabase (with edge functions)
         run: |
           cp supabase/functions/.env.example supabase/functions/.env
           supabase start -x studio,vector,logflare,imgproxy,supavisor,postgres-meta

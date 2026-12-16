@@ -29,7 +29,9 @@ const PAYMENT_TRANSITIONS: Record<PaymentStatus, readonly PaymentStatus[]> = {
   paid: ["partially_refunded", "refunded"],
   partially_refunded: ["partially_refunded", "refunded"],
   refunded: [],
-  failed: ["pending"], // customer retries payment
+  // The shopper retries (a new attempt, or the same PaymentIntent succeeding),
+  // or the unpaid order expires.
+  failed: ["pending", "paid", "voided"],
   voided: [],
 };
 

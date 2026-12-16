@@ -9,3 +9,13 @@ export {
   type ProviderSyncResult,
 } from "./management-api";
 export { revalidateStorefront, type RevalidateResult } from "./revalidate";
+export {
+  createStripeProvider,
+  getStripeProvider,
+  stripeClientOptions,
+  stripeConfigFromEnv,
+  type CreatePaymentInput,
+  type PaymentProviderClient,
+  type PaymentSession,
+  type StripeConfig,
+} from "./payments";

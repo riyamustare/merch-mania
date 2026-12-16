@@ -1,5 +1,6 @@
 import { Button } from "@ecom/ui";
 import type { Metadata } from "next";
+import Link from "next/link";
 import { redirect } from "next/navigation";
 import { signOut } from "@/app/actions/auth";
 import { LinkEmailForm, LinkPhoneForm } from "@/components/account/link-forms";
@@ -30,6 +31,11 @@ export default async function AccountPage() {
           <Button type="submit" variant="outline">Sign out</Button>
         </form>
       </header>
+
+      <nav aria-label="Account" className="flex gap-4 text-sm">
+        <Link href="/account/orders" className="underline">Your orders</Link>
+        <Link href="/account/addresses" className="underline">Addresses & delivery</Link>
+      </nav>
 
       <section aria-labelledby="sign-in-methods" className="space-y-4 rounded-md border border-border p-4">
         <h2 id="sign-in-methods" className="text-lg font-medium">Sign-in methods</h2>

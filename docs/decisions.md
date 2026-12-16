@@ -214,3 +214,102 @@ horizontal instances for misses. The local run reproduces that with nginx in the
   storefront in the e2e job.
 - `RATE_LIMIT_ALLOWLIST` (comma-separated IPs) exempts load generators from rate limits. Never set it to
   a range shoppers can come from.
+
+## Phase 4: Cart, delivery and checkout
+
+### D31. One quote function prices everything, and the browser's total is a claim, not an input
+`private.compute_quote` is the only place a cart is priced. Both `checkout_quote` (what the page
+shows) and `place_order` (what is charged) call it. The browser sends `expected_total_cents`. If the
+recomputed total differs, because a price, stock, delivery fee or discount changed between the quote
+and the click, the order is refused with `price_changed` and the new total, and nothing is written.
+Shoppers are never charged a number they didn't see.
+
+### D32. Error contract: SQLSTATE P0001, a stable code, JSON detail
+Every refusal raises `P0001` with the code as the message (`out_of_stock`, `slot_full`,
+`discount_unavailable`, `idempotency_conflict`, …) and JSON in DETAIL (for example the variant and the
+available quantity). Route handlers map codes to HTTP statuses and the UI to friendly text. Anything
+else is logged and becomes a generic 500. Refusals happen before any write, or roll the whole
+transaction back.
+
+### D33. Lock ordering in `place_order`
+Locks are taken in a fixed order: the idempotency-key advisory lock, the cart row, the delivery slot
+(a conditional `booked < capacity` update), discount rows sorted by id (with an advisory lock per
+discount and customer for per-customer limits), and inventory rows last, sorted by variant and then
+location. Every checkout takes the same order, so they cannot deadlock. Stock comes last because it is
+the most contended row (a flash sale): it is held for the shortest time, from the reserve to the commit.
+
+### D34. Overselling is prevented by row locks, not by checking first
+The quote's stock check is advisory (it lets the page say "only 2 left"). The guarantee is the reserve
+step: `select … for update` on the inventory rows, then `on_hand - reserved >= qty` re-checked under
+the lock. A shortfall raises `out_of_stock` and rolls the order back. The flash-sale load test (1,000
+buyers, 50 units) gives exactly 50 orders, checked in the database (`tests/load/fixtures/verify-flash-sale.sql`).
+
+### D35. Idempotency: key per checkout, replay returns the original order
+The checkout page creates one key per checkout. A retry (timeout, double click, back button) with the
+same key returns the original order, marked `replayed`. That covers the same user, or the same guest
+cart (`orders.checkout_token`). The same key from anyone else is `idempotency_conflict`. Refusals write
+nothing, so a corrected retry can reuse the key. Stripe PaymentIntents use `order-<id>` as Stripe's
+idempotency key, so reloading the pay page never creates a second charge.
+
+### D36. Payments: webhooks are stored, queued and applied asynchronously
+The webhook function only verifies the signature (HMAC-SHA256, 5-minute tolerance, several secrets
+during rotation) and inserts into `webhook_events`. The unique `(provider, event_id)` makes Stripe's
+redeliveries no-ops. pg_cron applies queued events every 5 seconds, each in its own subtransaction, with
+exponential backoff and a dead-letter archive after 8 attempts. Applying is idempotent and
+order-independent: a late `payment_failed` never undoes `paid`, and an event for a PaymentIntent not
+yet attached is retried, not dropped. The amount and currency must match the order, or the event is
+flagged (`payment.mismatch`) instead of marking it paid.
+
+### D37. Expired card orders release stock; late payments are flagged for refund
+Card orders reserve stock for `reservation_ttl_minutes` (default 15). pg_cron cancels unpaid orders
+after that and releases their stock, slot and discount usage. If the payment then arrives, the order
+stays cancelled (the stock may be sold), the payment is recorded as paid, and a
+`payment.received_after_cancellation` event flags it for a refund (admin refunds are Phase 5). COD
+orders reserve indefinitely: they are confirmed immediately and fulfilled or cancelled by staff.
+
+### D38. Discount rules
+- The customer group's price (`default_discount_percent`) is applied to the unit price, not as a
+  discount line, so it shows as the price.
+- Among non-stackable discounts the largest wins. Stackable ones apply in turn to what is left of each
+  line. Free shipping always combines.
+- The free-over threshold of a delivery method uses the subtotal after discounts.
+- Discount amounts are allocated to lines by largest remainder (exact cents, ties to the earliest
+  line). Lines are ordered by variant id, in SQL and in `packages/core`, so both give the same cents.
+- Guest per-customer limits key on the email or phone given at checkout.
+
+### D39. Order numbers have gaps
+Order numbers come from a sequence, so a rolled-back checkout (sold out, price changed) consumes a
+number. Gapless numbering would serialise every checkout on one counter row. Accountants who need
+gapless invoice numbers get them from invoices (a later phase), not orders.
+
+### D40. Guests: cart cookie and order link are capabilities
+A guest cart is identified by a random `cart_token` in an httpOnly cookie, merged into the account cart
+on sign-in. A guest's order is visible at `/orders/<id>?t=<access_token>` (random UUID, compared in
+SQL). The header badge reads a separate non-sensitive `cart_count` cookie, so catalogue pages stay
+fully cacheable.
+
+### D41. Stripe locally: stripe-mock, and the limit of what it proves
+`api.stripe.com` and `js.stripe.com` aren't reachable from this build environment. The server talks to
+Stripe's official `stripe-mock` (real request validation, no state), and e2e tests complete card
+payments by sending correctly signed webhooks. Not covered locally: the browser Payment Element and 3-D
+Secure. Before going live, run one card checkout with real Stripe test keys and `stripe listen`.
+
+### D42. Pickup is zoned like any other method
+Pickup is offered only where an admin attached it to a delivery zone (the seed: Bay Area). A
+customer restricted to Pickup with an address elsewhere sees no methods, and the checkout says so.
+To offer pickup everywhere, attach it to a country-level zone.
+
+### D43. Checkout load: the target is a burst of orders, not a burst of whole sessions
+`checkout.js` prepares one guest cart per order before the burst, untimed. In a real spike, shoppers
+built their carts and saw their quotes earlier; what spikes is "Place order". On the 4-CPU test
+machine, which runs everything including k6, that meets the target with a wide margin. The harsher
+`MODE=full` shape (add to cart, two quotes and place, all at once) saturates that machine at 100/s and
+passes at 50/s. Results are in `tests/load/README.md`.
+
+### Environment notes (Phase 4)
+- The CDN must bypass its cache for per-shopper routes (`/api/cart`, `/api/checkout/*`,
+  `/api/orders/*`, `/cart`, `/checkout`, `/orders`, `/account`). Responses are `no-store`, but
+  miss-collapsing still queued every shopper's `GET /api/cart` behind one request in the first load run.
+- Hosted: set `STRIPE_WEBHOOK_SECRET` with `supabase secrets set`, point a Stripe webhook endpoint at
+  `/functions/v1/stripe-webhook` (events `payment_intent.succeeded`, `.payment_failed`, `.canceled`),
+  and set `STRIPE_SECRET_KEY` and `NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY` on the storefront.

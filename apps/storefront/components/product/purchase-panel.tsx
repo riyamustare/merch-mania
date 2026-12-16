@@ -4,6 +4,7 @@ import { discountPercent, findVariant, formatMoney, optionAxes, stockLabel } fro
 import { productAvailability, type ProductVariant, type VariantAvailability } from "@ecom/validation";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
+import { AddToCart } from "@/components/cart/add-to-cart";
 
 async function fetchAvailability(productId: string, signal: AbortSignal): Promise<VariantAvailability[]> {
   const res = await fetch(`/api/products/${productId}/availability`, { signal });
@@ -83,6 +84,11 @@ export function PurchasePanel({ productId, variants, currency }: { productId: st
               ? "Stock information unavailable."
               : "Checking stock…"}
       </p>
+      <AddToCart
+        variantId={variant?.id ?? null}
+        disabled={!variant || liveVariant?.status === "out_of_stock"}
+        maxQty={liveVariant?.left ?? 99}
+      />
       {variant && <p className="text-xs text-muted-foreground">SKU {variant.sku}</p>}
     </div>
   );

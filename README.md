@@ -38,7 +38,9 @@ docker compose -f infra/docker-compose.dev.yml up -d
 ```
 
 The compose file runs Redis behind an Upstash-compatible REST shim (http://127.0.0.1:8079, token
-`local-upstash-token`), used for rate limits and the settings cache.
+`local-upstash-token`), used for rate limits and the settings cache, and
+[stripe-mock](https://github.com/stripe/stripe-mock) on http://127.0.0.1:12111 for card payments
+(`STRIPE_API_BASE`; leave it empty to use real Stripe test keys).
 
 ```bash
 supabase db reset
@@ -52,8 +54,9 @@ to Storage separately:
 pnpm db:seed-images
 ```
 
-The storefront cache revalidation worker (an edge function) reads `supabase/functions/.env`. Copy the
-example before `supabase start`; its `REVALIDATE_SECRET` must match the storefront's:
+The edge functions (cache revalidation worker, Stripe webhook) read `supabase/functions/.env`. Copy the
+example before `supabase start`; its `REVALIDATE_SECRET` must match the storefront's, and
+`STRIPE_WEBHOOK_SECRET` must be the signing secret of your Stripe webhook endpoint (or of `stripe listen`):
 
 ```bash
 cp supabase/functions/.env.example supabase/functions/.env
@@ -88,7 +91,7 @@ enrol; after that, every sign-in asks for a code. Admin sessions end after 30 mi
 | `supabase test db` | pgTAP: RLS on every table, FK index coverage, customer isolation, per-role RBAC, MFA + deactivation enforcement |
 | `supabase db lint --level warning` | plpgsql static checks |
 | `supabase db advisors --level warn` | Supabase security + performance advisors |
-| `pnpm --filter @ecom/e2e e2e` | Playwright: shopper email/phone flows, admin auth toggles, role checks, catalogue browsing, search, cache revalidation. Needs Supabase, the compose services and built apps (`pnpm build`); it starts both apps itself |
+| `pnpm --filter @ecom/e2e e2e` | Playwright: shopper email/phone flows, admin auth toggles, role checks, catalogue browsing, search, cache revalidation, cart and checkout (COD, card via a signed webhook, a Pickup-only customer). Needs Supabase, the compose services and built apps (`pnpm build`); it starts both apps itself |
 | k6 load tests | See [`tests/load/README.md`](tests/load/README.md) |
 | `pnpm db:types` | Regenerate `packages/db/src/database.types.ts` (CI fails on drift) |
 
@@ -148,3 +151,39 @@ enrol; after that, every sign-in asks for a code. Admin sessions end after 30 mi
 - **Images:** Supabase Storage bucket `product-images`, served through `next/image` with a custom loader.
   Set `NEXT_PUBLIC_SUPABASE_IMAGE_TRANSFORMS=true` to resize through Supabase image transformations (off
   locally).
+
+## Cart, delivery and checkout
+
+- **Pages:** `/cart`, `/checkout` (address → delivery method, slot or pickup location → payment →
+  review), `/checkout/pay/<id>` (Stripe Payment Element), `/orders/<id>?t=<token>` (order status; the
+  link is the guest's access, so keep it), `/account/orders`, `/account/addresses` (saved addresses and
+  a preferred delivery method).
+- **One pricing function.** The checkout page and `place_order` both price the cart with
+  `private.compute_quote`: live prices, the customer group price, discounts, delivery options and fee,
+  and tax. The browser sends the total it showed; if anything changed, the order is refused with
+  `price_changed` and the page shows the new total. `packages/core` (`delivery.ts`, `pricing.ts`)
+  mirrors the same rules in TypeScript, with tests for the same scenarios.
+- **Delivery resolution:** zones (most specific match: postal pattern, then region, then country) →
+  methods available in the zone → the customer's allowed methods (account settings override the group's)
+  → cart rules (max weight, excluded products) → a bookable slot for same-day and scheduled, an open
+  location for pickup. Fee: free shipping (account or group) → over the method's free-over threshold
+  (after discounts) → account fee → group fee → zone fee → base fee. `get_available_delivery_methods`
+  exposes the same result to staff.
+- **`place_order` is one transaction.** Idempotency key first (a retry returns the same order), then
+  the quote, the slot booking, discount usage and stock reservation, each guarded so that two shoppers
+  can never both take the last unit, slot place or code use. Card orders reserve stock for
+  `reservation_ttl_minutes` (15); unpaid orders are cancelled by pg_cron every minute and release their
+  stock, slot and discount usage. COD orders are confirmed immediately.
+- **Payments:** Stripe PaymentIntents are created on the pay page with idempotency key `order-<id>` and
+  the order's amount. The `stripe-webhook` edge function verifies the signature, stores the event once
+  (`webhook_events.event_id` is unique) and queues it; pg_cron applies queued events every 5 seconds,
+  idempotently, with retries and a dead-letter archive. A payment that arrives after its order expired
+  is recorded and flagged for refund, not silently accepted.
+- **Errors:** cart and checkout RPCs raise SQLSTATE `P0001` with a stable code (`out_of_stock`,
+  `price_changed`, `slot_full`, …) and JSON detail. The route handlers map codes to HTTP statuses and the
+  page shows a friendly message.
+- **Abuse limits:** cart writes 300/min per IP, quotes 240/min, orders 30/min per IP and 10/min per cart.
+  JSON endpoints reject requests whose `Origin` isn't the store.
+- **CDN rule:** `/api/cart`, `/api/checkout/*`, `/api/orders/*`, `/cart`, `/checkout`, `/orders` and
+  `/account` must bypass the CDN cache entirely (they are `no-store`, but miss-collapsing would still
+  queue every shopper behind one request). See `tests/load/cdn/nginx.conf`.

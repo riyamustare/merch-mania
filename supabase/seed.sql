@@ -340,6 +340,9 @@ insert into public.feature_flags (key, description, enabled) values
 insert into public.content_blocks (key, type, title, body, sort_order) values
   ('home.hero', 'banner', 'Winter sale', '{"headline":"Up to 40% off","cta":{"label":"Shop now","href":"/c/outlet"}}', 1);
 
+-- The seed's stores and delivery zones are in the Bay Area.
+update public.store_settings set timezone = 'America/Los_Angeles';
+
 -- Refresh planner statistics after the bulk load.
 analyze;
 

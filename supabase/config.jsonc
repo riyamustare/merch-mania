@@ -484,7 +484,9 @@
   // Edge functions. Workers are called by pg_cron with a shared secret
   // (x-worker-secret), not a user JWT.
   "functions": {
-    "revalidate-worker": { "verify_jwt": false }
+    "revalidate-worker": { "verify_jwt": false },
+    // Called by Stripe; authenticated by the Stripe-Signature header instead.
+    "stripe-webhook": { "verify_jwt": false }
   },
 
   // Experimental features may be deprecated any time

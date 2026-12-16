@@ -12,3 +12,8 @@ services:
       SRH_TOKEN: local-upstash-token
       SRH_CONNECTION_STRING: redis://redis:6379
     depends_on: [redis]
+  # Stripe's official API mock (api.stripe.com is not needed for local dev/CI).
+  # It validates requests against Stripe's OpenAPI spec but keeps no state.
+  stripe-mock:
+    image: stripe/stripe-mock:latest
+    ports: ["12111:12111"]

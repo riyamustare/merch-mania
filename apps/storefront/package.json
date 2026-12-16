@@ -16,6 +16,8 @@
     "@ecom/server": "workspace:*",
     "@ecom/ui": "workspace:*",
     "@ecom/validation": "workspace:*",
+    "@stripe/react-stripe-js": "^8.0.1",
+    "@stripe/stripe-js": "^10.5.1",
     "@supabase/supabase-js": "^2.120.0",
     "@tanstack/react-query": "^5",
     "next": "^16.5.1",

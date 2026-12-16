@@ -13,11 +13,12 @@
     "test": "vitest run --coverage"
   },
   "dependencies": {
+    "@ecom/core": "workspace:*",
     "@upstash/ratelimit": "^2.2.4",
     "@upstash/redis": "^1.41.1",
     "server-only": "^0.0.1",
-    "zod": "^4.6.7",
-    "@ecom/core": "workspace:*"
+    "stripe": "^23.3.0",
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@ecom/config": "workspace:*",

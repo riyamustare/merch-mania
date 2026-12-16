@@ -56,6 +56,8 @@ describe("order state machine", () => {
     expect(canTransitionPayment("partially_refunded", "refunded")).toBe(true);
     expect(canTransitionPayment("refunded", "paid")).toBe(false);
     expect(canTransitionPayment("failed", "pending")).toBe(true);
+    expect(canTransitionPayment("failed", "paid")).toBe(true);
+    expect(canTransitionPayment("failed", "voided")).toBe(true);
   });
 
   it("refundable only when money was captured", () => {

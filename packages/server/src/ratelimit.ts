@@ -21,6 +21,12 @@ export const LIMITS = {
   "admin.mfa_verify": { ip: [30, "15 m"], id: [10, "15 m"] },
   // Search + suggestions (typing fires a request per pause). Per IP only.
   "catalog.search": { ip: [120, "1 m"], id: [120, "1 m"] },
+  // Cart writes: id = cart token / user id. Generous: steppers fire per click.
+  "cart.write": { ip: [300, "1 m"], id: [120, "1 m"] },
+  // Quotes recompute on every checkout field change.
+  "checkout.quote": { ip: [240, "1 m"], id: [120, "1 m"] },
+  // Placing orders: retries with the same idempotency key also count.
+  "checkout.place": { ip: [30, "1 m"], id: [10, "1 m"] },
 } as const satisfies Record<string, { ip: readonly [number, Window]; id: readonly [number, Window] }>;
 export type LimitName = keyof typeof LIMITS;
 

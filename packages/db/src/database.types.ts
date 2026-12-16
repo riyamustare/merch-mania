@@ -269,14 +269,14 @@ isOneToOne: false
                   ]
                 },"discount_redemptions": {
                   Row: {
-                    "amount_cents": number,"created_at": string,"discount_id": string,"id": string,"order_id": string,"profile_id": string | null
+                    "amount_cents": number,"created_at": string,"customer_key": string | null,"discount_id": string,"id": string,"order_id": string,"profile_id": string | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "amount_cents": number,"created_at"?: string,"discount_id": string,"id"?: string,"order_id": string,"profile_id"?: string | null
+                    "amount_cents": number,"created_at"?: string,"customer_key"?: string | null,"discount_id": string,"id"?: string,"order_id": string,"profile_id"?: string | null
                   }
                   Update: {
-                    "amount_cents"?: number,"created_at"?: string,"discount_id"?: string,"id"?: string,"order_id"?: string,"profile_id"?: string | null
+                    "amount_cents"?: number,"created_at"?: string,"customer_key"?: string | null,"discount_id"?: string,"id"?: string,"order_id"?: string,"profile_id"?: string | null
                   }
                   Relationships: [
                     {
@@ -525,14 +525,14 @@ isOneToOne: false
                   ]
                 },"orders": {
                   Row: {
-                    "billing_address": Json | null,"cancelled_at": string | null,"contact_email": string | null,"contact_phone": string | null,"created_at": string,"currency": string,"customer_note": string | null,"delivery_method_id": string | null,"delivery_method_snapshot": NonNullable<Json>,"delivery_slot_id": string | null,"discount_cents": number,"discount_codes": (string)[],"fulfillment_status": Database["public"]['Enums']["fulfillment_status"],"id": string,"idempotency_key": string,"order_number": number,"payment_provider": string,"payment_status": Database["public"]['Enums']["payment_status"],"pickup_location_id": string | null,"placed_at": string,"profile_id": string | null,"refunded_cents": number,"shipping_address": NonNullable<Json>,"shipping_cents": number,"status": Database["public"]['Enums']["order_status"],"subtotal_cents": number,"tax_cents": number,"total_cents": number,"updated_at": string
+                    "access_token": string,"billing_address": Json | null,"cancelled_at": string | null,"checkout_token": string | null,"contact_email": string | null,"contact_phone": string | null,"created_at": string,"currency": string,"customer_note": string | null,"delivery_method_id": string | null,"delivery_method_snapshot": NonNullable<Json>,"delivery_slot_id": string | null,"discount_cents": number,"discount_codes": (string)[],"fulfillment_status": Database["public"]['Enums']["fulfillment_status"],"id": string,"idempotency_key": string,"order_number": number,"payment_provider": string,"payment_status": Database["public"]['Enums']["payment_status"],"pickup_location_id": string | null,"placed_at": string,"profile_id": string | null,"refunded_cents": number,"shipping_address": NonNullable<Json>,"shipping_cents": number,"status": Database["public"]['Enums']["order_status"],"subtotal_cents": number,"tax_cents": number,"total_cents": number,"updated_at": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "billing_address"?: Json | null,"cancelled_at"?: string | null,"contact_email"?: string | null,"contact_phone"?: string | null,"created_at"?: string,"currency": string,"customer_note"?: string | null,"delivery_method_id"?: string | null,"delivery_method_snapshot"?: NonNullable<Json>,"delivery_slot_id"?: string | null,"discount_cents"?: number,"discount_codes"?: (string)[],"fulfillment_status"?: Database["public"]['Enums']["fulfillment_status"],"id"?: string,"idempotency_key": string,"order_number"?: number,"payment_provider": string,"payment_status"?: Database["public"]['Enums']["payment_status"],"pickup_location_id"?: string | null,"placed_at"?: string,"profile_id"?: string | null,"refunded_cents"?: number,"shipping_address": NonNullable<Json>,"shipping_cents"?: number,"status"?: Database["public"]['Enums']["order_status"],"subtotal_cents": number,"tax_cents"?: number,"total_cents": number,"updated_at"?: string
+                    "access_token"?: string,"billing_address"?: Json | null,"cancelled_at"?: string | null,"checkout_token"?: string | null,"contact_email"?: string | null,"contact_phone"?: string | null,"created_at"?: string,"currency": string,"customer_note"?: string | null,"delivery_method_id"?: string | null,"delivery_method_snapshot"?: NonNullable<Json>,"delivery_slot_id"?: string | null,"discount_cents"?: number,"discount_codes"?: (string)[],"fulfillment_status"?: Database["public"]['Enums']["fulfillment_status"],"id"?: string,"idempotency_key": string,"order_number"?: number,"payment_provider": string,"payment_status"?: Database["public"]['Enums']["payment_status"],"pickup_location_id"?: string | null,"placed_at"?: string,"profile_id"?: string | null,"refunded_cents"?: number,"shipping_address": NonNullable<Json>,"shipping_cents"?: number,"status"?: Database["public"]['Enums']["order_status"],"subtotal_cents": number,"tax_cents"?: number,"total_cents": number,"updated_at"?: string
                   }
                   Update: {
-                    "billing_address"?: Json | null,"cancelled_at"?: string | null,"contact_email"?: string | null,"contact_phone"?: string | null,"created_at"?: string,"currency"?: string,"customer_note"?: string | null,"delivery_method_id"?: string | null,"delivery_method_snapshot"?: NonNullable<Json>,"delivery_slot_id"?: string | null,"discount_cents"?: number,"discount_codes"?: (string)[],"fulfillment_status"?: Database["public"]['Enums']["fulfillment_status"],"id"?: string,"idempotency_key"?: string,"order_number"?: number,"payment_provider"?: string,"payment_status"?: Database["public"]['Enums']["payment_status"],"pickup_location_id"?: string | null,"placed_at"?: string,"profile_id"?: string | null,"refunded_cents"?: number,"shipping_address"?: NonNullable<Json>,"shipping_cents"?: number,"status"?: Database["public"]['Enums']["order_status"],"subtotal_cents"?: number,"tax_cents"?: number,"total_cents"?: number,"updated_at"?: string
+                    "access_token"?: string,"billing_address"?: Json | null,"cancelled_at"?: string | null,"checkout_token"?: string | null,"contact_email"?: string | null,"contact_phone"?: string | null,"created_at"?: string,"currency"?: string,"customer_note"?: string | null,"delivery_method_id"?: string | null,"delivery_method_snapshot"?: NonNullable<Json>,"delivery_slot_id"?: string | null,"discount_cents"?: number,"discount_codes"?: (string)[],"fulfillment_status"?: Database["public"]['Enums']["fulfillment_status"],"id"?: string,"idempotency_key"?: string,"order_number"?: number,"payment_provider"?: string,"payment_status"?: Database["public"]['Enums']["payment_status"],"pickup_location_id"?: string | null,"placed_at"?: string,"profile_id"?: string | null,"refunded_cents"?: number,"shipping_address"?: NonNullable<Json>,"shipping_cents"?: number,"status"?: Database["public"]['Enums']["order_status"],"subtotal_cents"?: number,"tax_cents"?: number,"total_cents"?: number,"updated_at"?: string
                   }
                   Relationships: [
                     {
@@ -849,14 +849,14 @@ isOneToOne: false
                   ]
                 },"store_settings": {
                   Row: {
-                    "admin_idle_timeout_minutes": number,"created_at": string,"currency": string,"id": boolean,"low_stock_threshold": number,"maintenance_mode": boolean,"order_number_prefix": string,"reservation_ttl_minutes": number,"store_name": string,"support_email": string | null,"tax_mode": string,"tax_rate_bps": number,"updated_at": string,"updated_by": string | null
+                    "admin_idle_timeout_minutes": number,"cod_enabled": boolean,"created_at": string,"currency": string,"id": boolean,"low_stock_threshold": number,"maintenance_mode": boolean,"order_number_prefix": string,"reservation_ttl_minutes": number,"store_name": string,"stripe_enabled": boolean,"support_email": string | null,"tax_mode": string,"tax_rate_bps": number,"timezone": string,"updated_at": string,"updated_by": string | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "admin_idle_timeout_minutes"?: number,"created_at"?: string,"currency"?: string,"id"?: boolean,"low_stock_threshold"?: number,"maintenance_mode"?: boolean,"order_number_prefix"?: string,"reservation_ttl_minutes"?: number,"store_name"?: string,"support_email"?: string | null,"tax_mode"?: string,"tax_rate_bps"?: number,"updated_at"?: string,"updated_by"?: string | null
+                    "admin_idle_timeout_minutes"?: number,"cod_enabled"?: boolean,"created_at"?: string,"currency"?: string,"id"?: boolean,"low_stock_threshold"?: number,"maintenance_mode"?: boolean,"order_number_prefix"?: string,"reservation_ttl_minutes"?: number,"store_name"?: string,"stripe_enabled"?: boolean,"support_email"?: string | null,"tax_mode"?: string,"tax_rate_bps"?: number,"timezone"?: string,"updated_at"?: string,"updated_by"?: string | null
                   }
                   Update: {
-                    "admin_idle_timeout_minutes"?: number,"created_at"?: string,"currency"?: string,"id"?: boolean,"low_stock_threshold"?: number,"maintenance_mode"?: boolean,"order_number_prefix"?: string,"reservation_ttl_minutes"?: number,"store_name"?: string,"support_email"?: string | null,"tax_mode"?: string,"tax_rate_bps"?: number,"updated_at"?: string,"updated_by"?: string | null
+                    "admin_idle_timeout_minutes"?: number,"cod_enabled"?: boolean,"created_at"?: string,"currency"?: string,"id"?: boolean,"low_stock_threshold"?: number,"maintenance_mode"?: boolean,"order_number_prefix"?: string,"reservation_ttl_minutes"?: number,"store_name"?: string,"stripe_enabled"?: boolean,"support_email"?: string | null,"tax_mode"?: string,"tax_rate_bps"?: number,"timezone"?: string,"updated_at"?: string,"updated_by"?: string | null
                   }
                   Relationships: [
                     
@@ -908,6 +908,12 @@ isOneToOne: false
 "auth_method_impact":
 { Args: Record<PropertyKey, never>; Returns: Json
                            },
+"cart_update":
+{ Args: { "p_cart_token"?: string,"p_mode"?: string,"p_qty": number,"p_variant_id": string }; Returns: Json
+                           },
+"cart_view":
+{ Args: { "p_cart_token"?: string }; Returns: Json
+                           },
 "catalog_facets":
 { Args: { "p_category_slug": string }; Returns: Json
                            },
@@ -920,11 +926,26 @@ isOneToOne: false
 "catalog_sitemap":
 { Args: Record<PropertyKey, never>; Returns: Json
                            },
+"checkout_attach_payment":
+{ Args: { "p_access_token": string,"p_order_id": string,"p_provider_ref": string }; Returns: string
+                           },
+"checkout_quote":
+{ Args: { "p_address"?: Json,"p_address_id"?: string,"p_cart_token"?: string,"p_contact"?: Json,"p_delivery_method_id"?: string,"p_delivery_slot_id"?: string,"p_discount_code"?: string,"p_pickup_location_id"?: string }; Returns: Json
+                           },
+"get_available_delivery_methods":
+{ Args: { "p_address_id": string,"p_cart_id"?: string,"p_profile_id": string }; Returns: Json
+                           },
 "hook_before_user_created":
 { Args: { "event": Json }; Returns: Json
                            },
 "hook_custom_access_token":
 { Args: { "event": Json }; Returns: Json
+                           },
+"order_lookup":
+{ Args: { "p_access_token": string,"p_order_id": string }; Returns: Json
+                           },
+"place_order":
+{ Args: { "p_address"?: Json,"p_address_id"?: string,"p_cart_token"?: string,"p_contact"?: Json,"p_customer_note"?: string,"p_delivery_method_id": string,"p_delivery_slot_id"?: string,"p_discount_code"?: string,"p_expected_total_cents": number,"p_idempotency_key": string,"p_payment_provider": string,"p_pickup_location_id"?: string }; Returns: Json
                            },
 "product_availability":
 { Args: { "p_product_id": string }; Returns: Json
@@ -948,6 +969,9 @@ isOneToOne: false
                            },
 "staff_record_login":
 { Args: Record<PropertyKey, never>; Returns: undefined
+                           },
+"webhook_ingest":
+{ Args: { "p_event_id": string,"p_payload": Json,"p_provider": string,"p_type": string }; Returns: Json
                            }
           }
           Enums: {

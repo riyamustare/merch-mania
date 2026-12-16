@@ -11,7 +11,7 @@ Scenarios from the spec (section 10) are added per phase:
 | Admin bulk update 5,000 products | 6 | `admin-bulk.js` |
 
 Run against staging seeded with `supabase/seed.sql`, never production. Add the load generator's IP
-to the target's `RATE_LIMIT_ALLOWLIST`, or searches are (correctly) rate limited.
+to the target's `RATE_LIMIT_ALLOWLIST`, or searches, cart writes and orders are (correctly) rate limited.
 
 ## Browse (`browse.js`)
 
@@ -106,3 +106,56 @@ What to watch on staging:
 - Product-page p99. Most product pages are cold: 4,700 of the 5,000 products get the long-tail 20%
   of views.
 - Origin CPU while a bulk catalogue change revalidates many tags at once.
+
+## Cart, checkout and flash sale (`cart.js`, `checkout.js`, `flash-sale.js`)
+
+These need fixture products. Load them once, and again before every flash-sale run (it resets the
+flash SKU to exactly 50 units and cancels the previous run's orders):
+
+```bash
+psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f tests/load/fixtures/checkout.sql
+```
+
+It creates `LOAD-CHK-1` to `LOAD-CHK-20` (100,000 units each, so cart and checkout runs never sell out)
+and `LOAD-FLASH` (50 units). Scripts look up variant ids through the public REST API (`SUPABASE_URL`,
+`SUPABASE_ANON_KEY`). Every request sends an `Origin` header matching `BASE_URL`, as a browser does.
+
+| Script | Shape | Pass criteria |
+|---|---|---|
+| `cart.js` | 300 VUs; each views the cart, adds an item, changes or removes a line, 1–3 s think time | p95 < 300 ms per request type, errors < 0.1% |
+| `checkout.js` | 100 orders/s for 30 s (`RATE`, `SECONDS`) from carts prepared in `setup()`; half COD, half card; 10% retried with the same idempotency key | `place_order` p95 < 800 ms, 0 failures, 0 duplicate orders, 0 dropped iterations |
+| `checkout.js -e MODE=full` | Each iteration also adds to cart and fetches two quotes at the same moment | Same |
+| `flash-sale.js` | 1,000 carts with the same SKU (50 units); all 1,000 place an order at once | Exactly 50 orders; 950 clean `409 out_of_stock`; 0 other responses |
+
+After the flash sale, check the database itself:
+
+```bash
+psql "$DATABASE_URL" -f tests/load/fixtures/verify-flash-sale.sql
+```
+
+Expect `orders = 50`, `units_sold = 50`, `reserved = on_hand = 50` and `oversold_rows = 0`.
+
+### Results (local, 16 December 2026)
+
+Same machine and setup as the browse run: two storefront instances behind `cdn/nginx.conf`, with
+`RATE_LIMIT_ALLOWLIST=127.0.0.1`. Result: **all pass.**
+
+| Run | Result |
+|---|---|
+| `cart.js`, 300 VUs | p95: view 9.8 ms, add 13.0 ms, update 12.7 ms. 21,740 requests, 0 errors |
+| `checkout.js`, 100 orders/s × 30 s | 3,001 orders, `place_order` p95 21.7 ms (max 68 ms). 314 retries all returned the original order: 0 duplicates, 0 failures |
+| `checkout.js MODE=full`, 50 orders/s | 1,500 orders, `place_order` p95 19.4 ms, 0 failures |
+| `flash-sale.js` (3 runs) | Exactly 50 orders and 950 sold out every run. Database check: 50 units sold, 0 oversold rows. All 1,000 requests answered within 3.6 s (median 2.1 s) |
+
+Notes:
+- **`MODE=full` at 100 orders/s does not pass on this machine.** That is about 450 requests/s of
+  uncached API calls, plus k6 with 600 VUs, on 4 shared CPUs. Database time per request rose from about
+  2 ms to about 20 ms (CPU contention, not locks), and `place_order` p95 reached 5 s. On staging, size
+  the storefront and database for the expected session rate, not just the order rate.
+- **Flash-sale latency is queueing, not locking.** 1,000 requests arrive in the same instant at two Node
+  processes and PostgREST's local connection pool. Sold-out requests fail in the quote, before
+  touching the inventory row lock. The spec's criterion for this test is correctness; watch the
+  connection pool size (Supavisor) on staging.
+- **The first cart run failed** (`GET /api/cart` p95 1.5 s) because the CDN stand-in applied its
+  miss-collapsing lock to `/api/cart`, a single URL for every shopper. Per-shopper routes now bypass the
+  cache entirely; the production CDN needs the same rule.
