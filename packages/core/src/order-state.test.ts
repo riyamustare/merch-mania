@@ -1,5 +1,8 @@
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import {
+  TRANSITIONS,
   canTransitionFulfillment,
   canTransitionOrder,
   canTransitionPayment,
@@ -72,4 +75,24 @@ describe("order state machine", () => {
     expect(canTransitionFulfillment("ready_for_pickup", "picked_up")).toBe(true);
     expect(canTransitionFulfillment("delivered", "unfulfilled")).toBe(false);
   });
+});
+
+describe("SQL mirror (private.order_transition_ok)", () => {
+  // The admin RPCs enforce the same state machine in Postgres; this keeps the
+  // two copies identical.
+  const sql = readFileSync(
+    fileURLToPath(new URL("../../../supabase/migrations/20261216000100_admin_core.sql", import.meta.url)),
+    "utf8",
+  );
+  const fn = sql.slice(sql.indexOf("function private.order_transition_ok"));
+  for (const field of ["status", "payment_status", "fulfillment_status"] as const) {
+    it(`${field} matches`, () => {
+      const match = new RegExp(`when '${field}' then '(\\{[^']*\\})'::jsonb`).exec(fn);
+      expect(match).not.toBeNull();
+      const fromSql = JSON.parse(match?.[1] ?? "{}") as Record<string, string[]>;
+      const table: Record<string, readonly string[]> = TRANSITIONS[field];
+      const fromTs = Object.fromEntries(Object.entries(table).filter(([, to]) => to.length > 0));
+      expect(fromSql).toEqual(fromTs);
+    });
+  }
 });

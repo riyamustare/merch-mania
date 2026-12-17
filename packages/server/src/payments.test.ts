@@ -26,6 +26,20 @@ describe("stripe provider (stripe-mock)", () => {
     const again = await stripe.retrievePayment(s.providerRef);
     expect(again.providerRef).toBe(s.providerRef);
   });
+
+  it("refunds a payment and cancels an unpaid one", async () => {
+    const s = await stripe.createPayment({ orderId: "00000000-0000-4000-8000-000000000002", orderNumber: "ORD-2", amountCents: 1000, currency: "USD" });
+    const r = await stripe.refundPayment({ refundId: "00000000-0000-4000-8000-0000000000aa", providerRef: s.providerRef, amountCents: 400 });
+    expect(r.providerRef).toMatch(/^re_/);
+    expect(typeof r.status).toBe("string");
+    await expect(stripe.cancelPayment(s.providerRef)).resolves.toBeUndefined();
+  });
+
+  it("treats cancelling an unknown payment as already released, but surfaces other errors", async () => {
+    await expect(stripe.cancelPayment("pi_does_not_exist")).resolves.toBeUndefined();
+    const broken = createStripeProvider({ secretKey: "sk_test_123", apiBase: "http://127.0.0.1:1" });
+    await expect(broken.cancelPayment("pi_x")).rejects.toThrow();
+  });
 });
 
 describe("getStripeProvider", () => {

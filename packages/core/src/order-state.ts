@@ -46,6 +46,13 @@ const FULFILLMENT_TRANSITIONS: Record<FulfillmentStatus, readonly FulfillmentSta
   cancelled: [],
 };
 
+/** The three transition tables, for display and for the SQL mirror check. */
+export const TRANSITIONS = {
+  status: ORDER_TRANSITIONS,
+  payment_status: PAYMENT_TRANSITIONS,
+  fulfillment_status: FULFILLMENT_TRANSITIONS,
+} as const;
+
 export function canTransitionOrder(from: OrderStatus, to: OrderStatus): boolean {
   return ORDER_TRANSITIONS[from].includes(to);
 }

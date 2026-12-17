@@ -69,6 +69,12 @@ export async function proxy(request: NextRequest) {
 
   if (isPublic) return finish(response);
 
+  // API callers (list fetches) get a status, not an HTML login page.
+  if (path.startsWith("/api/") && (!claims || typeof claims.staff_role !== "string" || claims.aal !== "aal2")) {
+    const res = NextResponse.json({ error: "unauthenticated" }, { status: 401 });
+    for (const c of response.cookies.getAll()) res.cookies.set(c);
+    return finish(res);
+  }
   if (!claims) return redirectTo("/login");
   if (typeof claims.staff_role !== "string") return redirectTo("/login", { error: "not_staff" });
   if (claims.aal !== "aal2") return redirectTo("/login/mfa");

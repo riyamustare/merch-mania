@@ -7,7 +7,7 @@ Scenarios from the spec (section 10) are added per phase:
 | Browse (home, category, product, search), 1k → 3k VUs | 3 | `browse.js` |
 | Add/update cart, 300 VUs | 4 | `cart.js` |
 | Checkout burst, 100 orders/s; flash sale (50 units, 1,000 buyers) | 4 | `checkout.js`, `flash-sale.js` |
-| Admin order list with filters, 30 staff | 5 | `admin-orders.js` |
+| Admin order list with filters, 30 staff, 50k orders | 5 | `admin-orders.js` |
 | Admin bulk update 5,000 products | 6 | `admin-bulk.js` |
 
 Run against staging seeded with `supabase/seed.sql`, never production. Add the load generator's IP
@@ -159,3 +159,62 @@ Notes:
 - **The first cart run failed** (`GET /api/cart` p95 1.5 s) because the CDN stand-in applied its
   miss-collapsing lock to `/api/cart`, a single URL for every shopper. Per-shopper routes now bypass the
   cache entirely; the production CDN needs the same rule.
+
+## Admin order list (`admin-orders.js`)
+
+30 staff members (`STAFF`) use the order list for 3 minutes (`DURATION`) against 50,000 orders. Each
+iteration is one `GET /api/orders` the way the orders screen makes it:
+- 25% no filter
+- 20% a status queue
+- 10% payment status + provider
+- 10% fulfilment queue
+- 10% a one-week date range
+- 12% an order number lookup
+- 8% an email lookup
+- 5% a name search
+
+40% of the time the next page follows via the keyset cursor. Think time is 0.5–2 s (`THINK=0` removes it).
+
+`setup()` signs in fixture staff through Supabase Auth, enrols and verifies a TOTP factor (admin
+sessions must be aal2), and gives each virtual user the cookie the admin app sets. Load the fixture
+before **every** run: it creates `loadstaff01`…`30@example.com` (Order manager) and removes their TOTP
+factors so they can be enrolled again.
+
+```bash
+psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f tests/load/fixtures/admin.sql
+k6 run -e ADMIN_URL=https://admin.staging.example.com -e SUPABASE_URL=https://<ref>.supabase.co \
+       -e SUPABASE_ANON_KEY=<anon key> tests/load/admin-orders.js
+```
+
+Pass criteria: p95 < 400 ms for the first page and for next pages, errors < 0.1%, checks > 99.9%.
+
+### Results (local, 17 December 2026)
+
+Single `next start` admin process, local Supabase, k6 in Docker on the same 4-CPU machine. Seed:
+50,000 orders. Result: **pass.**
+
+| Run | Result |
+|---|---|
+| 30 staff, 3 min, normal think time | 5,253 requests, list p95 **34.8 ms**, next page p95 34.3 ms (max 580 ms, the first request of a cold process). 0 errors |
+| 30 staff, 1 min, `THINK=0` (stress, 164 req/s) | 10,227 requests, list p95 225 ms, next page p95 222 ms. 0 errors. Limit is the single Node process's CPU, not the database |
+
+Query plans (`EXPLAIN ANALYZE`, the SQL `admin_orders_list` builds, first page of 51 rows):
+
+| Filter | Plan | Time |
+|---|---|---|
+| none | Index scan `orders_placed_at_idx` + profile by primary key | 1.2 ms |
+| status | Index scan `orders_status_placed_idx` | 0.8 ms |
+| payment status + provider (rare) | Index scan `orders_payment_placed_idx` | 0.04 ms |
+| status + date range | Index-only scan `orders_status_placed_idx` | 0.08 ms |
+| email | Bitmap scan `orders_contact_email_idx` | 0.1 ms |
+| name (substring) | Walks `orders_placed_at_idx`, keeps orders of matching profiles | 12 ms |
+| keyset page deep in the list | Index-only scan with row comparison | 0.1 ms |
+
+Pagination is keyset everywhere `(placed_at, id)`, so page 200 costs the same as page 1. Name search
+is the slowest shape. For a common name the planner walks the newest orders and keeps matches (12 ms).
+For a rare name it uses the trigram indexes on `profiles.full_name` / `email` and then
+`orders_profile_placed_idx` (0.25 ms).
+
+Note for local runs: the admin app runs with `NODE_ENV=production`, so the session cookie it re-sends
+is `Secure`. Browsers treat `http://127.0.0.1` as secure; k6 does not, so the script sends the
+session cookie explicitly with each request.

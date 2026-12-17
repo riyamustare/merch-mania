@@ -313,3 +313,94 @@ passes at 50/s. Results are in `tests/load/README.md`.
 - Hosted: set `STRIPE_WEBHOOK_SECRET` with `supabase secrets set`, point a Stripe webhook endpoint at
   `/functions/v1/stripe-webhook` (events `payment_intent.succeeded`, `.payment_failed`, `.canceled`),
   and set `STRIPE_SECRET_KEY` and `NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY` on the storefront.
+
+## Phase 5: Admin core
+
+### D44. Admin lists: one database function per list, keyset cursor, virtualized table
+Each list is a single `admin_*_list(filters, cursor, limit)` call. It builds its `WHERE` from validated
+filters, with values always passed as parameters and never concatenated. It pages by `(placed_at, id)`
+(orders), `(created_at, id)` (customers, products, audit) or `sku` (inventory) and fetches `limit + 1`
+rows to know whether there's more. The cursor is opaque to the browser (base64url JSON). The order list
+search interprets the query:
+- an order number (with or without the `ORD-` prefix or `#`) is an exact match;
+- an email is an exact match on the indexed lower-cased email;
+- a phone number is normalised;
+- anything else is a name or email substring on profiles (trigram indexes).
+
+Guest orders are therefore not found by name, only by email, phone or number. 30 staff on 50k orders:
+list p95 35 ms (target 400 ms).
+
+### D45. Refunds are two steps, and idempotent at both
+`admin_refund_create` records the refund, bumps `refunded_cents` under the order's row lock (no two
+refunds can exceed what was paid) and returns. The server action then calls Stripe with idempotency
+key `refund-<refund id>` and calls `admin_refund_finalize` with the result. If Stripe is unreachable,
+the refund stays `pending`, keeps its amount reserved against the order, and can be retried; a retry
+reuses the same Stripe idempotency key, so it can't refund twice. A failed refund gives the amount
+back. The form's own idempotency key makes a double-submit return the same refund.
+
+### D46. Delivery edits don't re-price the order
+Staff can change an order's address or delivery method until fulfilment starts (`unfulfilled` or
+`packed`), the same rule as `packages/core` `isEditable`. The order total isn't recalculated: the
+customer paid the quoted amount, and any difference is settled by a refund or a new order. Staff may
+pick a method outside the customer's account restriction (a deliberate override, audit-logged).
+
+### D47. Phone orders reuse `place_order`
+`place_order`'s body moved into `private.place_order_core(uid, cart, actor, channel, …)`. The public
+function is now a thin wrapper with the same signature and grants. `admin_create_order` builds a
+temporary cart for the customer and calls the same core. Same quote, stock, slot and discount guards
+as the storefront. The order event records the staff member as actor and channel `admin`.
+
+### D48. Dashboard from materialized views, refreshed every 5 minutes
+Today's sales, orders, AOV, pending queues and low-stock counts come from three materialized views
+refreshed `CONCURRENTLY` by pg_cron, so the dashboard never scans 50k orders while staff wait (4–7 ms).
+Figures can be up to 5 minutes old, and the page says when they were refreshed. *Conversion* is today's
+orders divided by carts touched today. That is an approximation: real conversion needs session analytics
+the platform doesn't collect.
+
+### D49. Invoices and packing slips are print-optimised HTML, not generated PDFs
+`/print/orders/<id>/invoice` and `/packing-slip` are plain pages with print CSS; *Print / Save as PDF*
+uses the browser. No PDF library or headless Chrome in the server, and the documents use the same data
+and permissions as the order page. Batch PDF generation (for example nightly invoice archives) belongs
+to Phase 6 jobs.
+
+### D50. Bulk limits now, background jobs later
+Bulk order status updates take at most 500 orders per call and report skipped orders with a reason
+(for example "not allowed from shipped"). Bulk delivery settings take at most 5,000 customers per call
+and write one summary audit entry. Larger jobs, CSV import/export and bulk product edits are Phase 6
+background jobs with progress.
+
+### D51. The live order feed uses the browser Realtime client
+The feed subscribes to `orders` inserts with the staff member's JWT. RLS on `orders` decides delivery,
+so staff without `orders.read` receive nothing. The browser client reads the admin session cookie and
+doesn't refresh tokens itself (`autoRefreshToken: false`); the server proxy keeps the session fresh,
+and the feed re-reads the token every 4 minutes.
+
+### D52. Catalog writes are direct table writes under RLS, not functions
+Products, variants, categories and images are plain rows with RLS (`catalog.write`). Status and
+`publish_at` changes are guarded by a trigger requiring `catalog.publish`, so a catalog writer can't
+publish through any path. The row audit trigger records before/after, and the revalidation triggers
+queue storefront cache tags. Uploads use a signed Storage URL, so the bytes never pass through the
+admin server. A product's save and its category links are two statements, not one transaction; a
+failure between them leaves the old categories, and saving again fixes it.
+
+### D53. Inventory: adjustments only, never direct edits
+Stock changes go through `admin_adjust_stock` (add/remove units, or set a counted amount). It requires
+a reason code and note, refuses to go below what's reserved for open orders, and records an adjustment
+row with its author plus an audit entry. The low/out-of-stock filter aggregates every variant's levels
+(about 130 ms on 12.5k variants). That is fine for an admin list; a stored `available` column would
+make it O(page) if the catalogue grows tenfold.
+
+### D54. Audit viewer diff
+Before/after are full row snapshots. The viewer shows only the changed fields (`@ecom/core`
+`jsonDiff`: structural comparison, ignores `updated_at` and generated columns). Filters: who, record
+type, record id, action, date range, all keyset-paged. Actions written by functions are named
+`entity.verb` (`order.cancel`, `inventory.adjust`); row-trigger actions are `insert` / `update` /
+`delete` on the table name.
+
+### Environment notes (Phase 5)
+- Admin needs `STRIPE_SECRET_KEY` (refunds, cancelling unpaid card payments) and `STOREFRONT_URL` (pay
+  links, "view in store"). Locally, `STRIPE_API_BASE` points at stripe-mock.
+- The `orders` table is added to the `supabase_realtime` publication by the migration. On hosted
+  projects, check that Realtime is enabled for the project.
+- Staff need `catalog.read` to list objects in `product-images` (a new Storage select policy). Public
+  image delivery is unchanged.

@@ -26,11 +26,28 @@ export interface PaymentSession {
   currency: string;
 }
 
+export interface RefundInput {
+  /** Our refund row id: the idempotency key, so a retried refund never pays out twice. */
+  refundId: string;
+  providerRef: string;
+  amountCents: number;
+}
+
+export interface RefundResult {
+  providerRef: string;
+  /** "succeeded" | "pending" | "failed" | "canceled" | "requires_action" (Stripe's refund statuses). */
+  status: string;
+}
+
 export interface PaymentProviderClient {
   readonly name: "stripe";
   /** Idempotent per order: calling twice returns the same payment. */
   createPayment(input: CreatePaymentInput): Promise<PaymentSession>;
   retrievePayment(providerRef: string): Promise<PaymentSession>;
+  /** Idempotent per refund id. */
+  refundPayment(input: RefundInput): Promise<RefundResult>;
+  /** Releases an uncaptured / unpaid PaymentIntent (order cancelled before payment). */
+  cancelPayment(providerRef: string): Promise<void>;
 }
 
 export interface StripeConfig {
@@ -85,6 +102,22 @@ export function createStripeProvider(cfg: StripeConfig): PaymentProviderClient {
     },
     async retrievePayment(providerRef) {
       return toSession(await stripe.paymentIntents.retrieve(providerRef));
+    },
+    async refundPayment(input) {
+      const refund = await stripe.refunds.create(
+        { payment_intent: input.providerRef, amount: input.amountCents, metadata: { refund_id: input.refundId } },
+        { idempotencyKey: `refund-${input.refundId}` },
+      );
+      return { providerRef: refund.id, status: refund.status ?? "pending" };
+    },
+    async cancelPayment(providerRef) {
+      try {
+        await stripe.paymentIntents.cancel(providerRef);
+      } catch (err) {
+        // Already succeeded/cancelled: nothing to release.
+        if (err instanceof Stripe.errors.StripeInvalidRequestError) return;
+        throw err;
+      }
     },
   };
 }

@@ -6,3 +6,12 @@ body {
   background: var(--color-background);
   color: var(--color-foreground);
 }
+
+/* Chart roles (data-viz reference palette, categorical slot 1). */
+.viz-root {
+  --viz-series-1: #257de0;
+  --viz-grid: color-mix(in oklab, var(--color-foreground) 12%, transparent);
+}
+@media (prefers-color-scheme: dark) {
+  .viz-root { --viz-series-1: #338ced; }
+}

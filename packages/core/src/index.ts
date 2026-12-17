@@ -6,3 +6,4 @@ export * from "./cache-tags";
 export * from "./catalog";
 export * from "./delivery";
 export * from "./pricing";
+export * from "./diff";

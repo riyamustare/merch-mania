@@ -5,7 +5,7 @@ import { getRedis } from "./redis";
 /** Cache keys shared by both apps. Bump the version suffix when the shape changes. */
 export const CACHE_KEYS = {
   authSettings: "settings:auth:v1",
-  storeSettings: "settings:store:v1",
+  storeSettings: "settings:store:v2",
 } as const;
 export type CacheKey = (typeof CACHE_KEYS)[keyof typeof CACHE_KEYS];
 

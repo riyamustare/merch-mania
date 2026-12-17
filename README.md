@@ -6,7 +6,7 @@ deployments) sharing one Supabase backend. Built for 1,000 concurrent shoppers, 
 ```
 apps/storefront      Next.js shopper site (anon key + user JWT; RLS always applies)
 apps/admin           Next.js admin (admin.<domain>; staff JWT with aal2; service role only server-side)
-packages/core        Pure domain logic: money, order state machine (+ pricing/delivery in phase 4)
+packages/core        Pure domain logic: money, order state machine, pricing, delivery, permissions, JSON diff
 packages/db          Generated DB types + typed Supabase client factories
 packages/validation  Zod schemas shared by client, server and DB-facing code
 packages/ui          Shared shadcn-style components
@@ -187,3 +187,62 @@ enrol; after that, every sign-in asks for a code. Admin sessions end after 30 mi
 - **CDN rule:** `/api/cart`, `/api/checkout/*`, `/api/orders/*`, `/cart`, `/checkout`, `/orders` and
   `/account` must bypass the CDN cache entirely (they are `no-store`, but miss-collapsing would still
   queue every shopper behind one request). See `tests/load/cdn/nginx.conf`.
+
+## Admin
+
+- **Screens:**
+  - Dashboard
+  - Orders: list, detail, new phone order, printable invoice and packing slip
+  - Customers: list, profile, bulk delivery settings
+  - Products: list and editor, categories
+  - Inventory: list and per-variant stock
+  - Audit log
+  - Authentication settings
+
+  Navigation and buttons follow the staff member's permissions. That is only cosmetic: every server
+  action calls `requirePermission`, and Postgres checks the same JWT claims (RLS and
+  `private.require_permission` in every `admin_*` function).
+- **Lists:**
+  - Each list is a route handler (`/api/orders`, `/api/customers`, `/api/inventory`, `/api/products`,
+    `/api/audit`) that calls one `admin_*_list` database function.
+  - Filters are validated (`@ecom/validation`) and paging uses keyset pagination with an opaque
+    cursor, never `OFFSET`.
+  - The client uses TanStack Query (infinite pages) and a TanStack Table whose rows are virtualized, so
+    thousands of loaded rows stay smooth.
+  - Filters live in the URL.
+- **Writes:**
+  - Order changes, refunds, cancellations, stock adjustments, customer blocking and bulk delivery
+    settings each go through one `admin_*` function: one transaction, row locks, an audit entry with
+    before/after.
+  - Catalog edits are direct table writes with the staff JWT: RLS plus the publish guard trigger, and
+    the row audit trigger records before/after.
+  - Bulk status changes and stock adjustments update the screen at once (optimistic) and roll back on
+    error.
+- **Dashboard:** materialized views (`private.mv_sales_daily`, `mv_dashboard`, `mv_top_products_30d`)
+  refreshed concurrently by pg_cron every 5 minutes. The page shows when they were last refreshed.
+- **Refunds:**
+  - Choose items or an amount, give a reason, and optionally restock shipped items.
+  - The refund is recorded first (idempotency key from the form), then sent to Stripe with idempotency
+    key `refund-<id>`, then finalized.
+  - A provider failure leaves it `pending` with a Retry button.
+  - COD refunds are finalized immediately (cash is returned outside the system).
+  - Cancelling releases reserved stock and voids or refunds the payment.
+- **Phone orders:**
+  - `/orders/new` searches customers and SKUs, previews the exact checkout quote (same
+    `compute_quote`, same delivery rules, including the customer's account restrictions) and places the
+    order through the same `place_order` code path.
+  - A card order shows a pay link for the customer.
+- **Customer delivery settings:**
+  - Per customer on the profile: allowed methods, default, fee override, COD allowed or blocked, free
+    shipping, notes.
+  - In bulk by tag, by group, or from a CSV of emails or ids (up to 5,000 customers per run).
+  - Checkout applies them from the next quote.
+- **Blocking a customer** revokes all their sessions, and the auth hook refuses new tokens. *Force
+  logout* revokes sessions without blocking.
+- **Images:**
+  - The browser asks the admin for a signed upload URL and sends the file straight to Storage (bucket
+    `product-images`: images only, at most 10 MB).
+  - The admin then confirms the object exists and records it.
+  - Drag to reorder; arrow buttons for the keyboard.
+- **Live new-order feed:** Supabase Realtime on `orders` inserts. RLS decides who receives them (staff
+  with `orders.read`).

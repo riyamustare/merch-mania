@@ -85,6 +85,8 @@ jobs:
       UPSTASH_REDIS_REST_TOKEN: local-upstash-token
       SITE_URL: http://127.0.0.1:3000
       ADMIN_URL: http://127.0.0.1:3001
+      # Admin: pay links and "view in store" (also the e2e storefront base URL).
+      STOREFRONT_URL: http://127.0.0.1:3000
       # Shared with the revalidate-worker edge function (supabase/functions/.env.example).
       REVALIDATE_SECRET: local-revalidate-secret-0123456789
       # Card payments go to stripe-mock (started by infra/docker-compose.dev.yml).

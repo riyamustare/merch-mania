@@ -358,3 +358,6 @@ select vault.create_secret('local-worker-secret', 'worker_secret');
 
 -- Seeding queued revalidations for a storefront that has nothing cached yet.
 select pgmq.purge_queue('storefront_revalidate');
+
+-- Dashboard materialized views over the seeded orders (pg_cron refreshes them every 5 minutes after this).
+select private.refresh_dashboard();

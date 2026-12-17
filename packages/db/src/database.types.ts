@@ -743,14 +743,14 @@ isOneToOne: false
                   ]
                 },"refunds": {
                   Row: {
-                    "amount_cents": number,"created_at": string,"created_by": string | null,"id": string,"items": NonNullable<Json>,"order_id": string,"payment_id": string | null,"provider_ref": string | null,"reason": string,"restock": boolean,"status": Database["public"]['Enums']["refund_status"],"updated_at": string
+                    "amount_cents": number,"created_at": string,"created_by": string | null,"id": string,"idempotency_key": string | null,"items": NonNullable<Json>,"order_id": string,"payment_id": string | null,"provider_ref": string | null,"reason": string,"restock": boolean,"status": Database["public"]['Enums']["refund_status"],"updated_at": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "amount_cents": number,"created_at"?: string,"created_by"?: string | null,"id"?: string,"items"?: NonNullable<Json>,"order_id": string,"payment_id"?: string | null,"provider_ref"?: string | null,"reason"?: string,"restock"?: boolean,"status"?: Database["public"]['Enums']["refund_status"],"updated_at"?: string
+                    "amount_cents": number,"created_at"?: string,"created_by"?: string | null,"id"?: string,"idempotency_key"?: string | null,"items"?: NonNullable<Json>,"order_id": string,"payment_id"?: string | null,"provider_ref"?: string | null,"reason"?: string,"restock"?: boolean,"status"?: Database["public"]['Enums']["refund_status"],"updated_at"?: string
                   }
                   Update: {
-                    "amount_cents"?: number,"created_at"?: string,"created_by"?: string | null,"id"?: string,"items"?: NonNullable<Json>,"order_id"?: string,"payment_id"?: string | null,"provider_ref"?: string | null,"reason"?: string,"restock"?: boolean,"status"?: Database["public"]['Enums']["refund_status"],"updated_at"?: string
+                    "amount_cents"?: number,"created_at"?: string,"created_by"?: string | null,"id"?: string,"idempotency_key"?: string | null,"items"?: NonNullable<Json>,"order_id"?: string,"payment_id"?: string | null,"provider_ref"?: string | null,"reason"?: string,"restock"?: boolean,"status"?: Database["public"]['Enums']["refund_status"],"updated_at"?: string
                   }
                   Relationships: [
                     {
@@ -881,8 +881,62 @@ isOneToOne: false
             [_ in never]: never
           }
           Functions: {
-            "admin_log_auth_provider_sync":
+            "admin_add_order_note":
+{ Args: { "p_note": string,"p_order_id": string }; Returns: Json
+                           },
+"admin_adjust_stock":
+{ Args: { "p_location_id": string,"p_mode": string,"p_qty": number,"p_reason": string,"p_reason_code": string,"p_variant_id": string }; Returns: Json
+                           },
+"admin_apply_account_delivery":
+{ Args: { "p_settings": Json,"p_target": Json }; Returns: Json
+                           },
+"admin_audit_list":
+{ Args: { "p_cursor"?: Json,"p_filters"?: Json,"p_limit"?: number }; Returns: Json
+                           },
+"admin_cancel_order":
+{ Args: { "p_order_id": string,"p_reason"?: string }; Returns: Json
+                           },
+"admin_create_order":
+{ Args: { "p_address"?: Json,"p_address_id"?: string,"p_contact"?: Json,"p_customer_note"?: string,"p_delivery_method_id": string,"p_delivery_slot_id"?: string,"p_discount_code"?: string,"p_expected_total_cents"?: number,"p_idempotency_key"?: string,"p_items": Json,"p_payment_provider": string,"p_pickup_location_id"?: string,"p_profile_id"?: string,"p_quote_only"?: boolean }; Returns: Json
+                           },
+"admin_customer_detail":
+{ Args: { "p_profile_id": string }; Returns: Json
+                           },
+"admin_customers_list":
+{ Args: { "p_cursor"?: Json,"p_filters"?: Json,"p_limit"?: number }; Returns: Json
+                           },
+"admin_dashboard":
+{ Args: Record<PropertyKey, never>; Returns: Json
+                           },
+"admin_force_logout":
+{ Args: { "p_profile_id": string }; Returns: Json
+                           },
+"admin_inventory_list":
+{ Args: { "p_cursor"?: Json,"p_filters"?: Json,"p_limit"?: number }; Returns: Json
+                           },
+"admin_log_auth_provider_sync":
 { Args: { "p_result": Json }; Returns: undefined
+                           },
+"admin_order_detail":
+{ Args: { "p_order_id": string }; Returns: Json
+                           },
+"admin_orders_list":
+{ Args: { "p_cursor"?: Json,"p_filters"?: Json,"p_limit"?: number }; Returns: Json
+                           },
+"admin_products_list":
+{ Args: { "p_cursor"?: Json,"p_filters"?: Json,"p_limit"?: number }; Returns: Json
+                           },
+"admin_refund_create":
+{ Args: { "p_amount_cents": number,"p_idempotency_key": string,"p_items"?: Json,"p_order_id": string,"p_reason": string,"p_restock"?: boolean }; Returns: Json
+                           },
+"admin_refund_finalize":
+{ Args: { "p_provider_ref"?: string,"p_refund_id": string,"p_status": string }; Returns: Json
+                           },
+"admin_set_customer_status":
+{ Args: { "p_profile_id": string,"p_reason"?: string,"p_status": string }; Returns: Json
+                           },
+"admin_staff_options":
+{ Args: Record<PropertyKey, never>; Returns: Json
                            },
 "admin_update_auth_settings":
 { Args: { "p_confirmation"?: string,"p_email_enabled": boolean,"p_email_signup_enabled": boolean,"p_phone_enabled": boolean,"p_phone_signup_enabled": boolean,"p_require_email_verification": boolean,"p_require_phone_verification": boolean,"p_signup_enabled": boolean }; Returns: {
@@ -905,6 +959,18 @@ isOneToOne: false
         isOneToOne: true
         isSetofReturn: false
       } },
+"admin_update_order_address":
+{ Args: { "p_address": Json,"p_kind": string,"p_order_id": string }; Returns: Json
+                           },
+"admin_update_order_delivery":
+{ Args: { "p_delivery_method_id": string,"p_delivery_slot_id"?: string,"p_order_id": string,"p_pickup_location_id"?: string }; Returns: Json
+                           },
+"admin_update_order_status":
+{ Args: { "p_field": string,"p_order_ids": (string)[],"p_to": string }; Returns: Json
+                           },
+"admin_variant_stock":
+{ Args: { "p_variant_id": string }; Returns: Json
+                           },
 "auth_method_impact":
 { Args: Record<PropertyKey, never>; Returns: Json
                            },
