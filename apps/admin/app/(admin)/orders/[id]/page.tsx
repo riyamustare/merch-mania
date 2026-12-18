@@ -1,4 +1,5 @@
 import { isCancellable, isEditable, isRefundable, type FulfillmentStatus, type OrderStatus, type PaymentStatus } from "@ecom/core";
+import { Card } from "@ecom/ui";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Forbidden } from "@/components/forbidden";
@@ -175,8 +176,7 @@ export default async function OrderPage({ params }: PageProps<"/orders/[id]">) {
             {o.customer_note && <p className="mt-2 rounded bg-muted p-2">“{o.customer_note}”</p>}
           </section>
 
-          <section className="space-y-2 rounded-md border border-border p-4">
-            <h2 className="font-medium">Delivery</h2>
+          <Card title="Delivery">
             <p>
               {o.delivery_method_snapshot.name}
               {o.delivery_method_snapshot.slot && (
@@ -194,18 +194,16 @@ export default async function OrderPage({ params }: PageProps<"/orders/[id]">) {
                 {o.delivery_method_snapshot.type !== "pickup" && <EditAddress orderId={o.id} kind="shipping" address={o.shipping_address} />}
               </>
             )}
-          </section>
+          </Card>
 
-          <section className="space-y-2 rounded-md border border-border p-4">
-            <h2 className="font-medium">Billing address</h2>
+          <Card title="Billing address">
             <address className="not-italic text-muted-foreground">
               {addressLines(o.billing_address).map((l) => <span key={l} className="block">{l}</span>)}
             </address>
             {editable && <EditAddress orderId={o.id} kind="billing" address={o.billing_address} />}
-          </section>
+          </Card>
 
-          <section className="space-y-2 rounded-md border border-border p-4">
-            <h2 className="font-medium">Payments</h2>
+          <Card title="Payments">
             {d.payments.map((p) => (
               <p key={p.id} className="flex justify-between gap-2">
                 <span>
@@ -219,7 +217,7 @@ export default async function OrderPage({ params }: PageProps<"/orders/[id]">) {
                 Holding {d.reservations.reduce((n, r) => n + r.qty, 0)} units of stock ({[...new Set(d.reservations.map((r) => r.location))].join(", ")})
               </p>
             )}
-          </section>
+          </Card>
 
           <section className="flex gap-3 print:hidden">
             <Link className="underline" href={`/print/orders/${o.id}/invoice`} target="_blank">Print invoice</Link>

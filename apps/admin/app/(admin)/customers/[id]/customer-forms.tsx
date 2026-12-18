@@ -1,6 +1,6 @@
 "use client";
 
-import { Alert, Button, Input } from "@ecom/ui";
+import { Alert, Button, Card, Input } from "@ecom/ui";
 import { useState, useTransition } from "react";
 import { forceLogout, saveCustomerInternal, setCustomerGroup, setCustomerStatus } from "@/app/actions/customers";
 import { formText } from "@/lib/form-data";
@@ -56,8 +56,7 @@ export function CustomerGroupForm({ profileId, groupId, groups, canEdit }: { pro
   const [pending, start] = useTransition();
   const [msg, setMsg] = useState<Msg>(null);
   return (
-    <section className="space-y-2 rounded-md border border-border p-4">
-      <h2 className="font-medium">Customer group</h2>
+    <Card title="Customer group">
       <select
         aria-label="Customer group"
         defaultValue={groupId ?? ""}
@@ -73,7 +72,7 @@ export function CustomerGroupForm({ profileId, groupId, groups, canEdit }: { pro
         {groups.map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}
       </select>
       {msg && <Alert tone={msg.tone}>{msg.text}</Alert>}
-    </section>
+    </Card>
   );
 }
 
@@ -81,8 +80,7 @@ export function CustomerInternalForm({ profileId, tags, notes, canEdit }: { prof
   const [pending, start] = useTransition();
   const [msg, setMsg] = useState<Msg>(null);
   return (
-    <section className="space-y-2 rounded-md border border-border p-4">
-      <h2 className="font-medium">Tags and internal notes</h2>
+    <Card title="Tags and internal notes">
       <form
         className="space-y-2"
         onSubmit={(e) => {
@@ -106,6 +104,6 @@ export function CustomerInternalForm({ profileId, tags, notes, canEdit }: { prof
         {canEdit && <Button type="submit" size="sm" disabled={pending}>Save</Button>}
         {msg && <Alert tone={msg.tone}>{msg.text}</Alert>}
       </form>
-    </section>
+    </Card>
   );
 }

@@ -1,3 +1,4 @@
+import { Card } from "@ecom/ui";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Forbidden } from "@/components/forbidden";
@@ -95,8 +96,7 @@ export default async function CustomerPage({ params }: PageProps<"/customers/[id
           </section>
           <CustomerGroupForm profileId={p.id} groupId={p.customer_group_id} groups={groups.data ?? []} canEdit={can(staff, "customers.edit")} />
           <CustomerInternalForm profileId={p.id} tags={c.internal.tags} notes={c.internal.notes} canEdit={can(staff, "customers.edit")} />
-          <section className="space-y-2 rounded-md border border-border p-4">
-            <h2 className="font-medium">Addresses</h2>
+          <Card title="Addresses">
             {c.addresses.length === 0 && <p className="text-muted-foreground">None saved.</p>}
             {c.addresses.map((a) => (
               <address key={a.id} className="not-italic text-muted-foreground">
@@ -106,7 +106,7 @@ export default async function CustomerPage({ params }: PageProps<"/customers/[id
                 <span className="block">{[a.postal_code, a.city, a.region, a.country].filter(Boolean).join(" ")}</span>
               </address>
             ))}
-          </section>
+          </Card>
         </aside>
       </div>
     </div>
