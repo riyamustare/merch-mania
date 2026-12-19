@@ -111,7 +111,11 @@ export function createRazorpayMockHandler() {
       const p = payments.get(parts[2]);
       if (!p) return fail(res, 400, "The id provided does not exist");
       if (method === "GET" && parts[3] === "refunds") {
-        const items = [...refunds.values()].filter((r) => r.payment_id === p.id);
+        // Like Razorpay: newest first, 10 per page unless ?count= (max 100), ?skip= to page.
+        const all = [...refunds.values()].filter((r) => r.payment_id === p.id).reverse();
+        const count = Math.min(Math.max(Number(url.searchParams.get("count") ?? 10) || 10, 1), 100);
+        const skip = Math.max(Number(url.searchParams.get("skip") ?? 0) || 0, 0);
+        const items = all.slice(skip, skip + count);
         return send(res, 200, { entity: "collection", count: items.length, items });
       }
       if (method === "POST" && parts[3] === "refund") {

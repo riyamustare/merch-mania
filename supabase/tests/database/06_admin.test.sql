@@ -12,6 +12,8 @@ create or replace function tests.v(p_k text) returns text language sql stable as
 create or replace function tests.set(p_k text, p_v text) returns void language sql security definer as $$
   insert into tests.vars values (p_k, p_v) on conflict (k) do update set v = excluded.v $$;
 
+create or replace function tests.expire_refund_claim(p_id uuid) returns void language sql security definer as $$
+  update private.refund_claims set claimed_until = now() - interval '1 second' where refund_id = p_id $$;
 create or replace function tests.staff(p_email text) returns uuid language sql stable security definer as $$
   select id from auth.users where email = p_email $$;
 create or replace function tests.as_staff(p_email text) returns void language sql as $$
@@ -79,6 +81,7 @@ select ok(exists (select 1 from cron.job where jobname = 'refresh-dashboard' and
 select tests.as_staff('analyst@example.com');
 select throws_ok($$ select public.admin_cancel_order(gen_random_uuid()) $$, '42501', 'forbidden', 'analyst cannot cancel');
 select throws_ok($$ select public.admin_refund_create(gen_random_uuid(), 100, 'x', gen_random_uuid()) $$, '42501', 'forbidden', 'analyst cannot refund');
+select throws_ok($$ select public.admin_refund_claim(gen_random_uuid()) $$, '42501', 'forbidden', 'analyst cannot claim a refund');
 select throws_ok($$ select public.admin_adjust_stock(gen_random_uuid(), gen_random_uuid(), 'delta', 1, 'correction', 'x') $$, '42501', 'forbidden', 'analyst cannot adjust stock');
 select throws_ok($$ select public.admin_audit_list() $$, '42501', 'forbidden', 'analyst cannot read the audit log');
 select lives_ok($$ select public.admin_dashboard() $$, 'analyst reads the dashboard (reports.read)');
@@ -341,7 +344,17 @@ select is((tests.ord(tests.v('card2'))).payment_status::text, 'paid', 'payment s
 select tests.set('before', array_to_string(tests.total_level(tests.v('variant')::uuid), ','));
 select tests.set('refund', public.admin_refund_create(tests.v('card2')::uuid, 700, 'Late', gen_random_uuid(),
   jsonb_build_array(jsonb_build_object('order_item_id', tests.v('card2_item'), 'qty', 1))) -> 'refund' ->> 'id');
+-- One gateway call at a time: the server claims the refund before calling the provider.
+select is(public.admin_refund_claim(tests.v('refund')::uuid), true, 'first caller claims the pending refund');
+select is(public.admin_refund_claim(tests.v('refund')::uuid), false, 'a concurrent caller is refused while it is claimed');
+select is(public.admin_refund_claim(tests.v('refund')::uuid, true), true, 'the claim is released after a provider error');
+select is(public.admin_refund_claim(tests.v('refund')::uuid), true, 'and can be claimed again');
+select tests.expire_refund_claim(tests.v('refund')::uuid);
+select is(public.admin_refund_claim(tests.v('refund')::uuid), true, 'a lapsed claim (server died mid-call) can be taken over');
+select is(public.admin_refund_claim(gen_random_uuid()), false, 'an unknown refund cannot be claimed');
 select is(public.admin_refund_finalize(tests.v('refund')::uuid, 'succeeded', 're_123') ->> 'status', 'succeeded', 'provider confirmed');
+select tests.expire_refund_claim(tests.v('refund')::uuid);
+select is(public.admin_refund_claim(tests.v('refund')::uuid), false, 'a settled refund cannot be claimed');
 select is(public.admin_refund_finalize(tests.v('refund')::uuid, 'failed', null) ->> 'status', 'succeeded', 'finalize is idempotent');
 select is((tests.ord(tests.v('card2'))).payment_status::text, 'partially_refunded', 'card order partially refunded');
 select is((select status::text from public.payments where order_id = tests.v('card2')::uuid), 'partially_refunded', 'payment row too');

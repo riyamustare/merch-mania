@@ -108,6 +108,18 @@ describe("razorpay provider (local mock)", () => {
       .rejects.toThrow(/greater than amount captured/);
   });
 
+  it("finds an earlier refund past the first page of the payment's refunds", async () => {
+    const p = rzp();
+    const s = await p.createPayment({ orderId: "00000000-0000-4000-8000-000000000015", orderNumber: "ORD-15", amountCents: 15000, currency: "INR" });
+    await pay(s.providerRef);
+    const id = (n: number) => `00000000-0000-4000-9000-${String(n).padStart(12, "0")}`;
+    const first = await p.refundPayment({ refundId: id(0), providerRef: s.providerRef, amountCents: 100 });
+    for (let n = 1; n <= 120; n++) await p.refundPayment({ refundId: id(n), providerRef: s.providerRef, amountCents: 100 });
+    // The first refund is now on the second page (newest first, 100 a page): a retry must not pay it again.
+    const retry = await p.refundPayment({ refundId: id(0), providerRef: s.providerRef, amountCents: 100 });
+    expect(retry.providerRef).toBe(first.providerRef);
+  });
+
   it("refuses to refund an order that was never paid, and cancelling is a no-op", async () => {
     const p = rzp();
     const s = await p.createPayment({ orderId: "00000000-0000-4000-8000-000000000013", orderNumber: "ORD-13", amountCents: 1000, currency: "INR" });

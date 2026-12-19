@@ -418,7 +418,10 @@ type, record id, action, date range, all keyset-paged. Actions written by functi
   `admin_update_payment_settings`, because the row is otherwise editable with `settings.store`.
 - Razorpay has no idempotency keys. The pay page reuses the Razorpay order already attached to our
   order, and a concurrent second one loses to "first attach wins". Refunds carry our refund id in
-  `notes` and the client looks for it before creating another, so a retry never pays out twice.
+  `notes` and the client looks for it (reading every page of the payment's refunds) before creating
+  another, so a retry never pays out twice. Two calls at the same moment could both miss it, so the
+  admin server first claims the refund (`admin_refund_claim`, a two-minute lease in
+  `private.refund_claims`); a second caller is told the refund is already being processed.
 - `payments.provider_ref` is the Razorpay order (`order_…`), known before payment, like a Stripe
   PaymentIntent. The captured payment (`pay_…`) is kept in `payments.raw`; refunds look it up from the
   order.

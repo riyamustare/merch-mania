@@ -73,12 +73,17 @@ interface RefundRow {
 /**
  * Calls the gateway that took the payment (Stripe or Razorpay, from the order,
  * not the current store setting) for a pending refund and records the outcome.
- * Safe to repeat: both gateways are called idempotently per refund id.
+ * Safe to repeat: both gateways are called idempotently per refund id, and the
+ * refund is claimed in the database first so two calls never run at once
+ * (Razorpay has no idempotency key; concurrent calls could both pay out).
  */
 async function settleCardRefund(refund: RefundRow, provider: string, providerRef: string | null): Promise<ActionResult<RefundRow>> {
   const supabase = await createClient();
   const gateway = getPaymentProvider(provider);
   if (!gateway || !providerRef) return { ok: false, error: adminErrorMessage("gateway_not_configured"), code: "gateway_not_configured" };
+  const claim = await supabase.rpc("admin_refund_claim", { p_refund_id: refund.id });
+  if (claim.error) return rpcFailure(claim.error);
+  if (!claim.data) return { ok: false, error: adminErrorMessage("refund_in_progress"), code: "refund_in_progress" };
   let outcome: { status: "succeeded" | "failed"; ref: string | null };
   try {
     const r = await gateway.refundPayment({ refundId: refund.id, providerRef, amountCents: refund.amount_cents });
@@ -87,6 +92,7 @@ async function settleCardRefund(refund: RefundRow, provider: string, providerRef
   } catch (err) {
     // Network/5xx: leave the refund pending so staff can retry (same idempotency key).
     console.error(`${provider} refund failed`, err);
+    await supabase.rpc("admin_refund_claim", { p_refund_id: refund.id, p_release: true });
     return { ok: false, error: adminErrorMessage("provider_error"), code: "provider_error" };
   }
   const { data, error } = await supabase.rpc("admin_refund_finalize", { p_refund_id: refund.id, p_status: outcome.status, ...(outcome.ref ? { p_provider_ref: outcome.ref } : {}) });

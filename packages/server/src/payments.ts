@@ -206,6 +206,18 @@ export function createRazorpayProvider(cfg: RazorpayConfig): PaymentProviderClie
     return paid.id;
   }
 
+  /** An earlier refund of this payment carrying our refund id in its notes (every page is read). */
+  async function findRefund(paymentId: string, refundId: string): Promise<RzpRefund | undefined> {
+    const pageSize = 100; // Razorpay's maximum; the default is only 10.
+    for (let skip = 0; ; skip += pageSize) {
+      const page = await call<{ items: RzpRefund[] }>(
+        "GET", `/payments/${encodeURIComponent(paymentId)}/refunds?count=${String(pageSize)}&skip=${String(skip)}`,
+      );
+      const hit = page.items.find((r) => !Array.isArray(r.notes) && r.notes?.refund_id === refundId);
+      if (hit || page.items.length < pageSize) return hit;
+    }
+  }
+
   return {
     name: "razorpay",
     async createPayment(input) {
@@ -226,8 +238,7 @@ export function createRazorpayProvider(cfg: RazorpayConfig): PaymentProviderClie
     async refundPayment(input) {
       const paymentId = await capturedPaymentId(input.providerRef);
       // Our refund id travels in notes; a retry finds the earlier refund instead of paying twice.
-      const existing = await call<{ items: RzpRefund[] }>("GET", `/payments/${encodeURIComponent(paymentId)}/refunds`);
-      const prior = existing.items.find((r) => !Array.isArray(r.notes) && r.notes?.refund_id === input.refundId);
+      const prior = await findRefund(paymentId, input.refundId);
       const refund = prior ?? await call<RzpRefund>("POST", `/payments/${encodeURIComponent(paymentId)}/refund`, {
         amount: input.amountCents,
         receipt: input.refundId,

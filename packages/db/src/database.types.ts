@@ -926,6 +926,9 @@ isOneToOne: false
 "admin_products_list":
 { Args: { "p_cursor"?: Json,"p_filters"?: Json,"p_limit"?: number }; Returns: Json
                            },
+"admin_refund_claim":
+{ Args: { "p_refund_id": string,"p_release"?: boolean }; Returns: boolean
+                           },
 "admin_refund_create":
 { Args: { "p_amount_cents": number,"p_idempotency_key": string,"p_items"?: Json,"p_order_id": string,"p_reason": string,"p_restock"?: boolean }; Returns: Json
                            },

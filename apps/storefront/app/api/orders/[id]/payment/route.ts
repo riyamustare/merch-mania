@@ -56,7 +56,9 @@ export async function POST(request: NextRequest, { params }: RouteContext<"/api/
     const start: PaymentStart = {
       provider: name,
       clientSecret: session.clientSecret,
-      publicKey: paymentPublicKey(name),
+      // NEXT_PUBLIC_* is inlined at build time only when written out literally,
+      // so the Stripe key is read here rather than inside @ecom/server.
+      publicKey: name === "stripe" ? (process.env.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY ?? "") : paymentPublicKey(name),
       amountCents: order.total_cents,
       currency: order.currency,
       orderNumber: order.display_number,
