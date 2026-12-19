@@ -2,7 +2,8 @@ import { formatMoney } from "@ecom/core";
 import type { Metadata } from "next";
 import { notFound, redirect } from "next/navigation";
 import { Suspense } from "react";
-import { StripePayment } from "@/components/checkout/stripe-payment";
+import { OnlinePayment } from "@/components/checkout/online-payment";
+import { isOnlinePayment } from "@/lib/checkout-types";
 import { lookupOrder } from "@/lib/orders";
 
 export const metadata: Metadata = { title: "Payment", robots: { index: false } };
@@ -14,7 +15,7 @@ async function Pay({ params, searchParams }: PageProps<"/checkout/pay/[id]">) {
   const order = await lookupOrder(id, token);
   if (!order || !token) notFound();
   const orderUrl = `/orders/${order.order_id}?t=${encodeURIComponent(token)}`;
-  if (order.payment_provider !== "stripe" || order.payment_status === "paid" || order.status === "cancelled") redirect(orderUrl);
+  if (!isOnlinePayment(order.payment_provider) || order.payment_status === "paid" || order.status === "cancelled") redirect(orderUrl);
 
   return (
     <div className="space-y-6">
@@ -27,7 +28,7 @@ async function Pay({ params, searchParams }: PageProps<"/checkout/pay/[id]">) {
           Your items are reserved until {new Date(order.payment_expires_at).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" })}.
         </p>
       )}
-      <StripePayment orderId={order.order_id} accessToken={token} returnUrl={orderUrl} />
+      <OnlinePayment orderId={order.order_id} accessToken={token} returnUrl={orderUrl} />
     </div>
   );
 }

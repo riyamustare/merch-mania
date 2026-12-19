@@ -3,7 +3,7 @@ import { Card } from "@ecom/ui";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Forbidden } from "@/components/forbidden";
-import { badgeClass, formatDateTime, formatMoney, humanize } from "@/lib/format";
+import { badgeClass, formatDateTime, formatMoney, humanize, paymentMethodLabel } from "@/lib/format";
 import { can, requireStaff } from "@/lib/staff";
 import { getStoreSettings } from "@/lib/store-settings";
 import { createClient } from "@/lib/supabase";
@@ -58,7 +58,7 @@ export default async function OrderPage({ params }: PageProps<"/orders/[id]">) {
             <span className={badgeClass(o.status)} data-testid="order-status">{humanize(o.status)}</span>
             <span className={badgeClass(o.payment_status)} data-testid="payment-status">{humanize(o.payment_status)}</span>
             <span className={badgeClass(o.fulfillment_status)} data-testid="fulfillment-status">{humanize(o.fulfillment_status)}</span>
-            <span className="text-muted-foreground">{o.payment_provider === "cod" ? "Cash on delivery" : "Card"}</span>
+            <span className="text-muted-foreground">{paymentMethodLabel(o.payment_provider)}</span>
           </p>
         </div>
         <OrderActions
@@ -207,7 +207,7 @@ export default async function OrderPage({ params }: PageProps<"/orders/[id]">) {
             {d.payments.map((p) => (
               <p key={p.id} className="flex justify-between gap-2">
                 <span>
-                  {p.provider === "cod" ? "Cash on delivery" : "Card"} <span className={badgeClass(p.status)}>{humanize(p.status)}</span>
+                  {paymentMethodLabel(p.provider)} <span className={badgeClass(p.status)}>{humanize(p.status)}</span>
                 </span>
                 <span className="tabular-nums">{money(p.amount_cents)}</span>
               </p>

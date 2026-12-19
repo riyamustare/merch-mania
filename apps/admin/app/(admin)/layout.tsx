@@ -18,6 +18,7 @@ const NAV: { href: string; label: string; permission?: Permission }[] = [
   { href: "/inventory", label: "Inventory", permission: "inventory.read" },
   { href: "/audit", label: "Audit log", permission: "audit.read" },
   { href: "/settings/auth", label: "Authentication", permission: "settings.auth" },
+  { href: "/settings/payments", label: "Payments", permission: "settings.payments" },
 ];
 
 async function idleSignOut() {

@@ -461,5 +461,19 @@ select tests.authenticate_as((select id from public.profiles where email = 'cust
 select ok(not exists (select 1 from storage.objects where bucket_id = 'product-images'),
   'customers cannot list storage objects (public delivery only)');
 
+-- ------------------------------------------------------------------ payment gateway switch (Owner-only)
+select tests.as_staff('admin@example.com');
+select throws_ok($$ select public.admin_update_payment_settings(true, 'razorpay', true) $$, '42501', null,
+  'Admins cannot switch the payment gateway');
+select throws_ok($$ update public.store_settings set card_provider = 'razorpay' $$, '42501', null,
+  'nor change it by editing store settings directly');
+select lives_ok($$ update public.store_settings set low_stock_threshold = low_stock_threshold $$, 'other store settings stay editable');
+select tests.as_staff('owner@example.com');
+select is(public.admin_update_payment_settings(true, 'razorpay', true), '{"card_enabled": true, "card_provider": "razorpay", "cod_enabled": true}'::jsonb,
+  'the Owner switches to Razorpay');
+select throws_ok($$ select public.admin_update_payment_settings(true, 'paypal', true) $$, 'P0001', 'invalid_request', 'unknown gateways are refused');
+select is(public.admin_update_payment_settings(true, 'stripe', true) ->> 'card_provider', 'stripe', 'and back to Stripe');
+select tests.as_postgres();
+
 select * from finish();
 rollback;

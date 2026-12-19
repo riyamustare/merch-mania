@@ -9,7 +9,7 @@ import { updateOrderStatus, type BulkStatusResult } from "@/app/actions/orders";
 import { DataTable, type Column, type ListData } from "@/components/data-table";
 import { ListFilters } from "@/components/list-filters";
 import { LiveOrderFeed } from "@/components/live-order-feed";
-import { badgeClass, formatDateTime, formatMoney, humanize } from "@/lib/format";
+import { badgeClass, formatDateTime, formatMoney, humanize, paymentMethodLabel } from "@/lib/format";
 
 export interface OrderRow {
   id: string;
@@ -131,7 +131,7 @@ export function OrdersList({
         cell: (o) => (
           <span className="whitespace-nowrap">
             <span className={badgeClass(o.payment_status)}>{humanize(o.payment_status)}</span>{" "}
-            <span className="text-xs text-muted-foreground">{o.payment_provider === "cod" ? "COD" : "Card"}</span>
+            <span className="text-xs text-muted-foreground">{paymentMethodLabel(o.payment_provider, true)}</span>
           </span>
         ),
       },
@@ -162,7 +162,7 @@ export function OrdersList({
           { name: "status", label: "Status", type: "select", options: opts(["pending", "confirmed", "processing", "completed", "cancelled"]) },
           { name: "payment_status", label: "Payment", type: "select", options: opts(["pending", "authorized", "paid", "partially_refunded", "refunded", "failed", "voided"]) },
           { name: "fulfillment_status", label: "Fulfilment", type: "select", options: opts(["unfulfilled", "packed", "shipped", "delivered", "ready_for_pickup", "picked_up", "returned", "cancelled"]) },
-          { name: "payment_provider", label: "Method", type: "select", options: [{ value: "stripe", label: "Card" }, { value: "cod", label: "Cash on delivery" }] },
+          { name: "payment_provider", label: "Method", type: "select", options: [{ value: "stripe", label: "Card (Stripe)" }, { value: "razorpay", label: "Razorpay" }, { value: "cod", label: "Cash on delivery" }] },
           { name: "delivery_method_id", label: "Delivery", type: "select", options: methods.map((m) => ({ value: m.id, label: m.name })) },
           { name: "from", label: "From", type: "date" },
           { name: "to", label: "To", type: "date" },

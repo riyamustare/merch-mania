@@ -35,7 +35,7 @@ const ADDRESS_FIELDS: [string, string][] = [
   ["region", "Region / state"], ["postalCode", "Postal code"], ["country", "Country (2-letter)"], ["phone", "Phone"],
 ];
 
-export function ManualOrderForm({ methods, currency, canSearchStock }: { methods: { id: string; name: string; type: string }[]; currency: string; canSearchStock: boolean }) {
+export function ManualOrderForm({ methods, currency, cardProvider, canSearchStock }: { methods: { id: string; name: string; type: string }[]; currency: string; cardProvider: "stripe" | "razorpay"; canSearchStock: boolean }) {
   const router = useRouter();
   const [customerQ, setCustomerQ] = useState("");
   const [customer, setCustomer] = useState<CustomerHit | null>(null);
@@ -46,7 +46,8 @@ export function ManualOrderForm({ methods, currency, canSearchStock }: { methods
   const [methodId, setMethodId] = useState(methods[0]?.id ?? "");
   const [slotId, setSlotId] = useState("");
   const [pickupId, setPickupId] = useState("");
-  const [provider, setProvider] = useState<"cod" | "stripe">("cod");
+  // Online payment uses whichever gateway the store has switched on.
+  const [provider, setProvider] = useState<"cod" | "stripe" | "razorpay">("cod");
   const [discount, setDiscount] = useState("");
   const [note, setNote] = useState("");
   // A preview is only valid for the inputs it was made from: any change drops it.
@@ -209,9 +210,9 @@ export function ManualOrderForm({ methods, currency, canSearchStock }: { methods
         </label>
         <label className="flex flex-col gap-1 text-xs font-medium">
           Payment
-          <select value={provider} onChange={(e) => { setProvider(e.target.value as "cod" | "stripe"); }} className="h-9 rounded-md border border-border bg-background px-2 text-sm">
+          <select value={provider} onChange={(e) => { setProvider(e.target.value as "cod" | "stripe" | "razorpay"); }} className="h-9 rounded-md border border-border bg-background px-2 text-sm">
             <option value="cod">Cash on delivery</option>
-            <option value="stripe">Card (send pay link)</option>
+            <option value={cardProvider}>{cardProvider === "razorpay" ? "Card / UPI via Razorpay (send pay link)" : "Card via Stripe (send pay link)"}</option>
           </select>
         </label>
         {quotedMethod?.slots && quotedMethod.slots.length > 0 && (

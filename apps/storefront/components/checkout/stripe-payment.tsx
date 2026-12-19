@@ -3,14 +3,8 @@
 import { Alert, Button } from "@ecom/ui";
 import { Elements, PaymentElement, useElements, useStripe } from "@stripe/react-stripe-js";
 import { loadStripe, type Stripe } from "@stripe/stripe-js";
-import Link from "next/link";
 import { useEffect, useState } from "react";
-import { postJson } from "@/lib/checkout-types";
-
-interface PaymentStart {
-  clientSecret: string;
-  publishableKey: string;
-}
+import type { PaymentStart } from "@/lib/checkout-types";
 
 const stripeCache = new Map<string, Promise<Stripe | null>>();
 function getStripe(key: string) {
@@ -20,6 +14,10 @@ function getStripe(key: string) {
     stripeCache.set(key, p);
   }
   return p;
+}
+/** Forget a failed Stripe.js load so "Try again" really retries. */
+export function resetStripe() {
+  stripeCache.clear();
 }
 
 function PayForm({ returnUrl }: { returnUrl: string }) {
@@ -54,45 +52,21 @@ function PayForm({ returnUrl }: { returnUrl: string }) {
   );
 }
 
-/**
- * Card payment with Stripe's Payment Element. The order is final already; the
- * webhook marks it paid. If Stripe.js can't load (blocked network, ad
- * blockers), the shopper keeps their order link and can retry until the
- * reservation expires.
- */
-export function StripePayment({ orderId, accessToken, returnUrl }: { orderId: string; accessToken: string; returnUrl: string }) {
-  const [start, setStart] = useState<PaymentStart | null>(null);
+/** Card payment with Stripe's Payment Element. The webhook marks the order paid. */
+export function StripePayment({ start, returnUrl, onUnavailable }: { start: PaymentStart; returnUrl: string; onUnavailable: () => void }) {
   const [stripe, setStripe] = useState<Stripe | null | undefined>(undefined);
-  const [error, setError] = useState<string | null>(null);
-  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
-    const run = { live: true };
-    const isLive = () => run.live;
-    postJson<PaymentStart>(`/api/orders/${orderId}/payment`, { accessToken })
-      .then(async (s) => {
-        if (!run.live) return;
-        setStart(s);
-        const loaded = s.publishableKey ? await getStripe(s.publishableKey) : null;
-        if (isLive()) setStripe(loaded);
-      })
-      .catch((e: unknown) => { if (run.live) setError(e instanceof Error ? e.message : "We couldn't start the payment."); });
-    return () => { run.live = false; };
-  }, [orderId, accessToken, attempt]);
+    let live = true;
+    void (start.publicKey ? getStripe(start.publicKey) : Promise.resolve(null)).then((s) => {
+      if (!live) return;
+      setStripe(s);
+      if (!s) onUnavailable();
+    });
+    return () => { live = false; };
+  }, [start.publicKey, onUnavailable]);
 
-  const fallback = (msg: string) => (
-    <div className="space-y-3" data-testid="payment-unavailable">
-      <Alert tone="error">{msg}</Alert>
-      <div className="flex gap-3">
-        <Button type="button" variant="outline" onClick={() => { stripeCache.clear(); setError(null); setStart(null); setStripe(undefined); setAttempt((n) => n + 1); }}>Try again</Button>
-        <Link href={returnUrl} className="self-center text-sm underline">View your order</Link>
-      </div>
-    </div>
-  );
-
-  if (error) return fallback(error);
-  if (!start || stripe === undefined) return <p className="text-muted-foreground" aria-busy="true">Preparing secure payment…</p>;
-  if (stripe === null) return fallback("The payment form couldn't load. Check your connection or disable content blockers, then try again.");
+  if (!stripe) return <p className="text-muted-foreground" aria-busy="true">Preparing secure payment…</p>;
   return (
     <Elements stripe={stripe} options={{ clientSecret: start.clientSecret }}>
       <PayForm returnUrl={returnUrl} />

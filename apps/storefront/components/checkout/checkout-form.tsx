@@ -12,9 +12,12 @@ import {
   CheckoutApiError,
   DISCOUNT_STATUS_TEXT,
   formatHours,
+  isOnlinePayment,
   postJson,
+  PROVIDER_LABEL,
   type DeliveryOption,
   type OrderResult,
+  type PaymentProviderName,
   type Quote,
 } from "@/lib/checkout-types";
 
@@ -68,8 +71,6 @@ function etaText(m: DeliveryOption): string {
   return m.eta_min_days === m.eta_max_days ? `${String(m.eta_max_days)} day${m.eta_max_days === 1 ? "" : "s"}` : `${String(m.eta_min_days)}–${String(m.eta_max_days)} days`;
 }
 
-const PROVIDER_LABEL = { stripe: "Card", cod: "Cash on delivery" } as const;
-
 export function CheckoutForm({
   signedIn,
   addresses,
@@ -89,7 +90,7 @@ export function CheckoutForm({
   const [pickupId, setPickupId] = useState<string | null>(null);
   const [codeInput, setCodeInput] = useState("");
   const [code, setCode] = useState<string | null>(null);
-  const [provider, setProvider] = useState<"stripe" | "cod" | null>(null);
+  const [provider, setProvider] = useState<PaymentProviderName | null>(null);
   const [note, setNote] = useState("");
   // One key per checkout: retries (double clicks, timeouts) can't create a second order.
   const [idempotencyKey] = useState(() => crypto.randomUUID());
@@ -164,7 +165,7 @@ export function CheckoutForm({
     onSuccess: (order) => {
       notifyCartChanged();
       const qs = `?t=${encodeURIComponent(order.access_token)}`;
-      router.push(order.payment_provider === "stripe" && order.payment_status !== "paid" ? `/checkout/pay/${order.order_id}${qs}` : `/orders/${order.order_id}${qs}`);
+      router.push(isOnlinePayment(order.payment_provider) && order.payment_status !== "paid" ? `/checkout/pay/${order.order_id}${qs}` : `/orders/${order.order_id}${qs}`);
     },
     onError: (err) => {
       setNotice(err.message);
@@ -397,7 +398,7 @@ export function CheckoutForm({
 
         {notice && <Alert tone="error">{notice}</Alert>}
         <Button type="submit" className="w-full" disabled={!ready || place.isPending || quoteQuery.isFetching} data-testid="place-order">
-          {place.isPending ? "Placing order…" : eff.provider === "stripe" ? "Continue to payment" : "Place order"}
+          {place.isPending ? "Placing order…" : eff.provider && isOnlinePayment(eff.provider) ? "Continue to payment" : "Place order"}
         </Button>
         {!ready && (
           <p className="text-xs text-muted-foreground">

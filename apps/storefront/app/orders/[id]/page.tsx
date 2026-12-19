@@ -5,6 +5,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { RefreshWhile } from "@/components/checkout/refresh-while";
+import { isOnlinePayment, PROVIDER_LABEL } from "@/lib/checkout-types";
 import { lookupOrder, PAYMENT_TEXT, STATUS_TEXT } from "@/lib/orders";
 
 export const metadata: Metadata = { title: "Your order", robots: { index: false } };
@@ -22,7 +23,7 @@ async function Order({ params, searchParams }: PageProps<"/orders/[id]">) {
   const order = await lookupOrder(id, token);
   if (!order || !token) notFound();
   const fmt = (c: number) => formatMoney(c, order.currency);
-  const awaitingCard = order.payment_provider === "stripe" && order.status === "pending";
+  const awaitingCard = isOnlinePayment(order.payment_provider) && order.status === "pending";
   const dm = order.delivery_method;
 
   return (
@@ -38,7 +39,7 @@ async function Order({ params, searchParams }: PageProps<"/orders/[id]">) {
         <dd data-testid="order-status">{STATUS_TEXT[order.status] ?? order.status}</dd>
         <dt className="font-medium">Payment</dt>
         <dd data-testid="payment-status">
-          {order.payment_provider === "cod" ? "Cash on delivery" : "Card"} · {PAYMENT_TEXT[order.payment_status] ?? order.payment_status}
+          {PROVIDER_LABEL[order.payment_provider]} · {PAYMENT_TEXT[order.payment_status] ?? order.payment_status}
         </dd>
         {dm && (
           <>

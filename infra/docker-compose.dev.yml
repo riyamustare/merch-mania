@@ -17,3 +17,10 @@ services:
   stripe-mock:
     image: stripe/stripe-mock:latest
     ports: ["12111:12111"]
+  # Razorpay publishes no API mock; this is ours (packages/server/src/test/razorpay-mock.ts).
+  # Keeps orders, payments and refunds in memory; POST /_mock/orders/:id/pay simulates the shopper paying.
+  razorpay-mock:
+    image: node:22-alpine
+    command: ["node", "/app/razorpay-mock.ts", "12112"]
+    volumes: ["../packages/server/src/test/razorpay-mock.ts:/app/razorpay-mock.ts:ro"]
+    ports: ["12112:12112"]

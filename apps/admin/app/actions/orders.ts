@@ -1,6 +1,6 @@
 "use server";
 
-import { getStripeProvider } from "@ecom/server";
+import { getPaymentProvider, isOnlineProvider } from "@ecom/server";
 import {
   manualOrder,
   orderAddressUpdate,
@@ -51,9 +51,9 @@ export async function cancelOrder(input: unknown): Promise<ActionResult<{ refund
 
   // A card payment that was authorised but never captured is released at the
   // provider too (best effort: the authorisation would lapse on its own).
-  if (r.payment_provider === "stripe" && r.provider_ref && ["pending", "authorized", "failed"].includes(r.previous_payment_status)) {
-    await getStripeProvider()?.cancelPayment(r.provider_ref).catch((err: unknown) => {
-      console.error("stripe cancel failed (authorisation will expire)", err);
+  if (isOnlineProvider(r.payment_provider) && r.provider_ref && ["pending", "authorized", "failed"].includes(r.previous_payment_status)) {
+    await getPaymentProvider(r.payment_provider)?.cancelPayment(r.provider_ref).catch((err: unknown) => {
+      console.error(`${r.payment_provider} cancel failed (authorisation will expire)`, err);
     });
   }
   revalidatePath(`/orders/${g.data.orderId}`);
@@ -70,19 +70,23 @@ interface RefundRow {
   amount_cents: number;
 }
 
-/** Calls the provider for a pending card refund and records the outcome. Safe to repeat. */
-async function settleCardRefund(refund: RefundRow, providerRef: string | null): Promise<ActionResult<RefundRow>> {
+/**
+ * Calls the gateway that took the payment (Stripe or Razorpay, from the order,
+ * not the current store setting) for a pending refund and records the outcome.
+ * Safe to repeat: both gateways are called idempotently per refund id.
+ */
+async function settleCardRefund(refund: RefundRow, provider: string, providerRef: string | null): Promise<ActionResult<RefundRow>> {
   const supabase = await createClient();
-  const stripe = getStripeProvider();
-  if (!stripe || !providerRef) return { ok: false, error: adminErrorMessage("stripe_not_configured"), code: "stripe_not_configured" };
+  const gateway = getPaymentProvider(provider);
+  if (!gateway || !providerRef) return { ok: false, error: adminErrorMessage("gateway_not_configured"), code: "gateway_not_configured" };
   let outcome: { status: "succeeded" | "failed"; ref: string | null };
   try {
-    const r = await stripe.refundPayment({ refundId: refund.id, providerRef, amountCents: refund.amount_cents });
-    // "pending" at Stripe means accepted and on its way (bank refunds settle later).
+    const r = await gateway.refundPayment({ refundId: refund.id, providerRef, amountCents: refund.amount_cents });
+    // "pending" means accepted and on its way (bank refunds settle later).
     outcome = { status: r.status === "failed" || r.status === "canceled" ? "failed" : "succeeded", ref: r.providerRef };
   } catch (err) {
     // Network/5xx: leave the refund pending so staff can retry (same idempotency key).
-    console.error("stripe refund failed", err);
+    console.error(`${provider} refund failed`, err);
     return { ok: false, error: adminErrorMessage("provider_error"), code: "provider_error" };
   }
   const { data, error } = await supabase.rpc("admin_refund_finalize", { p_refund_id: refund.id, p_status: outcome.status, ...(outcome.ref ? { p_provider_ref: outcome.ref } : {}) });
@@ -108,7 +112,7 @@ export async function createRefund(input: unknown): Promise<ActionResult<RefundR
   if (error) return rpcFailure(error);
   const r = data as unknown as { refund: RefundRow; provider: string; provider_ref: string | null };
   let result: ActionResult<RefundRow> = { ok: true, data: r.refund, message: "Refund recorded." };
-  if (r.refund.status === "pending" && r.provider === "stripe") result = await settleCardRefund(r.refund, r.provider_ref);
+  if (r.refund.status === "pending" && isOnlineProvider(r.provider)) result = await settleCardRefund(r.refund, r.provider, r.provider_ref);
   revalidatePath(`/orders/${g.data.orderId}`);
   return result;
 }
@@ -125,7 +129,7 @@ export async function retryRefund(input: unknown): Promise<ActionResult<RefundRo
     .maybeSingle();
   if (error || !refund) return { ok: false, error: adminErrorMessage("not_found"), code: "not_found" };
   if (refund.status !== "pending") return { ok: true, data: refund, message: "This refund is already settled." };
-  const result = await settleCardRefund(refund, refund.payments?.provider_ref ?? null);
+  const result = await settleCardRefund(refund, refund.payments?.provider ?? "", refund.payments?.provider_ref ?? null);
   revalidatePath(`/orders/${g.data.orderId}`);
   return result;
 }
@@ -217,5 +221,5 @@ export async function createManualOrder(input: unknown): Promise<ActionResult<{ 
   if (error) return rpcFailure(error);
   const r = data as unknown as { order_id: string; access_token: string; payment_provider: string };
   revalidatePath("/orders");
-  return { ok: true, data: { orderId: r.order_id, payToken: r.payment_provider === "stripe" ? r.access_token : null } };
+  return { ok: true, data: { orderId: r.order_id, payToken: isOnlineProvider(r.payment_provider) ? r.access_token : null } };
 }

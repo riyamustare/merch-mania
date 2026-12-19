@@ -849,14 +849,14 @@ isOneToOne: false
                   ]
                 },"store_settings": {
                   Row: {
-                    "admin_idle_timeout_minutes": number,"cod_enabled": boolean,"created_at": string,"currency": string,"id": boolean,"low_stock_threshold": number,"maintenance_mode": boolean,"order_number_prefix": string,"reservation_ttl_minutes": number,"store_name": string,"stripe_enabled": boolean,"support_email": string | null,"tax_mode": string,"tax_rate_bps": number,"timezone": string,"updated_at": string,"updated_by": string | null
+                    "admin_idle_timeout_minutes": number,"card_enabled": boolean,"card_provider": string,"cod_enabled": boolean,"created_at": string,"currency": string,"id": boolean,"low_stock_threshold": number,"maintenance_mode": boolean,"order_number_prefix": string,"reservation_ttl_minutes": number,"store_name": string,"support_email": string | null,"tax_mode": string,"tax_rate_bps": number,"timezone": string,"updated_at": string,"updated_by": string | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "admin_idle_timeout_minutes"?: number,"cod_enabled"?: boolean,"created_at"?: string,"currency"?: string,"id"?: boolean,"low_stock_threshold"?: number,"maintenance_mode"?: boolean,"order_number_prefix"?: string,"reservation_ttl_minutes"?: number,"store_name"?: string,"stripe_enabled"?: boolean,"support_email"?: string | null,"tax_mode"?: string,"tax_rate_bps"?: number,"timezone"?: string,"updated_at"?: string,"updated_by"?: string | null
+                    "admin_idle_timeout_minutes"?: number,"card_enabled"?: boolean,"card_provider"?: string,"cod_enabled"?: boolean,"created_at"?: string,"currency"?: string,"id"?: boolean,"low_stock_threshold"?: number,"maintenance_mode"?: boolean,"order_number_prefix"?: string,"reservation_ttl_minutes"?: number,"store_name"?: string,"support_email"?: string | null,"tax_mode"?: string,"tax_rate_bps"?: number,"timezone"?: string,"updated_at"?: string,"updated_by"?: string | null
                   }
                   Update: {
-                    "admin_idle_timeout_minutes"?: number,"cod_enabled"?: boolean,"created_at"?: string,"currency"?: string,"id"?: boolean,"low_stock_threshold"?: number,"maintenance_mode"?: boolean,"order_number_prefix"?: string,"reservation_ttl_minutes"?: number,"store_name"?: string,"stripe_enabled"?: boolean,"support_email"?: string | null,"tax_mode"?: string,"tax_rate_bps"?: number,"timezone"?: string,"updated_at"?: string,"updated_by"?: string | null
+                    "admin_idle_timeout_minutes"?: number,"card_enabled"?: boolean,"card_provider"?: string,"cod_enabled"?: boolean,"created_at"?: string,"currency"?: string,"id"?: boolean,"low_stock_threshold"?: number,"maintenance_mode"?: boolean,"order_number_prefix"?: string,"reservation_ttl_minutes"?: number,"store_name"?: string,"support_email"?: string | null,"tax_mode"?: string,"tax_rate_bps"?: number,"timezone"?: string,"updated_at"?: string,"updated_by"?: string | null
                   }
                   Relationships: [
                     
@@ -967,6 +967,9 @@ isOneToOne: false
                            },
 "admin_update_order_status":
 { Args: { "p_field": string,"p_order_ids": (string)[],"p_to": string }; Returns: Json
+                           },
+"admin_update_payment_settings":
+{ Args: { "p_card_enabled": boolean,"p_card_provider": string,"p_cod_enabled": boolean }; Returns: Json
                            },
 "admin_variant_stock":
 { Args: { "p_variant_id": string }; Returns: Json

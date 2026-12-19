@@ -55,3 +55,11 @@ export function productImageUrl(path: string | null | undefined): string | null 
   const base = (process.env.NEXT_PUBLIC_SUPABASE_URL ?? "").replace(/\/$/, "");
   return `${base}/storage/v1/object/public/product-images/${path.split("/").map(encodeURIComponent).join("/")}`;
 }
+
+/** How staff see an order's payment method: the gateway matters for refunds and reconciliation. */
+export function paymentMethodLabel(provider: string | null | undefined, short = false): string {
+  if (provider === "cod") return short ? "COD" : "Cash on delivery";
+  if (provider === "razorpay") return "Razorpay";
+  if (provider === "stripe") return short ? "Stripe" : "Card (Stripe)";
+  return humanize(provider);
+}

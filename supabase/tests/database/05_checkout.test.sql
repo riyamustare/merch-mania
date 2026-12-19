@@ -89,7 +89,7 @@ insert into public.inventory_levels (variant_id, location_id, on_hand) values
   ('00000000-0000-0000-0000-0000000b5003', :'loc', 10);
 select tests.set('v1', '00000000-0000-0000-0000-0000000b5001'), tests.set('v2', '00000000-0000-0000-0000-0000000b5002'),
        tests.set('v3', '00000000-0000-0000-0000-0000000b5003'), tests.set('draft', '00000000-0000-0000-0000-0000000b5004');
-update public.store_settings set tax_rate_bps = 0, tax_mode = 'exclusive', stripe_enabled = true, cod_enabled = true;
+update public.store_settings set tax_rate_bps = 0, tax_mode = 'exclusive', card_enabled = true, cod_enabled = true;
 
 select tests.create_user('t5-retail@example.com') as u_retail \gset
 select tests.create_user('t5-wholesale@example.com') as u_wholesale \gset
@@ -406,6 +406,79 @@ select tests.ingest(tests.stripe_event('evt_t5_6', 'payment_intent.succeeded', '
 select is(private.process_payment_events(), 0, 'an event for an unknown payment is not acknowledged');
 select is((select attempts from public.webhook_events where event_id = 'evt_t5_6'), 1, 'the attempt and error are recorded');
 select ok((select vt from pgmq.q_payment_events order by msg_id desc limit 1) > now(), 'and the message is hidden for a retry');
+
+-- ------------------------------------------------------------------ Razorpay gateway
+create or replace function tests.rzp_event(p_type text, p_rorder text, p_amount integer, p_order uuid, p_currency text default 'USD') returns jsonb language sql as $$
+  select jsonb_build_object('entity', 'event', 'event', p_type, 'payload', jsonb_build_object(
+    'payment', jsonb_build_object('entity', jsonb_build_object('id', 'pay_' || md5(p_type || p_rorder), 'entity', 'payment',
+      'amount', p_amount, 'currency', p_currency, 'order_id', p_rorder, 'status', case when p_type = 'payment.failed' then 'failed' else 'captured' end,
+      'notes', jsonb_build_object('order_id', p_order), 'error_description', 'Payment declined by bank')))) $$;
+create or replace function tests.ingest_rzp(p_id text, p_event jsonb) returns jsonb language plpgsql as $$
+declare v jsonb;
+begin
+  perform set_config('role', 'service_role', true);
+  perform set_config('request.jwt.claims', '{"role":"service_role"}', true);
+  v := public.webhook_ingest('razorpay', p_id, p_event ->> 'event', p_event);
+  perform tests.as_postgres();
+  return v;
+end $$;
+
+select is(tests.quote(tests.guest_cart('v3', 1), 'sf') -> 'payment_providers', '["stripe", "cod"]'::jsonb, 'Stripe is the default online gateway');
+update public.store_settings set card_provider = 'razorpay';
+select tests.as_anon();
+select tests.set('g10', tests.guest_cart('v3', 1));
+select is(tests.quote(tests.v('g10'), 'sf') -> 'payment_providers', '["razorpay", "cod"]'::jsonb, 'switching the gateway changes what checkout offers');
+select throws_ok($$ select tests.place(gen_random_uuid()::text, 'stripe', 'standard', tests.v('g10')) $$, 'P0001', 'payment_unavailable',
+  'the switched-off gateway can no longer be used for new orders');
+select tests.set('o10', tests.place(gen_random_uuid()::text, 'razorpay', 'standard', tests.v('g10'))::text);
+select is(tests.v('o10')::jsonb ->> 'payment_provider', 'razorpay', 'the order records its gateway');
+select throws_ok(format($$ select public.checkout_attach_payment(%L, %L, 'pi_wrong_gateway1') $$,
+  tests.v('o10')::jsonb ->> 'order_id', tests.v('o10')::jsonb ->> 'access_token'), 'P0001', 'invalid_request',
+  'a Stripe reference is refused for a Razorpay order');
+select is(public.checkout_attach_payment((tests.v('o10')::jsonb ->> 'order_id')::uuid, (tests.v('o10')::jsonb ->> 'access_token')::uuid, 'order_TestRzp00001'),
+  'order_TestRzp00001', 'the Razorpay order is attached');
+select tests.as_postgres();
+
+-- failure, wrong amount, then capture (the shopper retried on the same order)
+select tests.ingest_rzp('rzp_evt_1', tests.rzp_event('payment.failed', 'order_TestRzp00001', (tests.v('o10')::jsonb ->> 'total_cents')::int, (tests.v('o10')::jsonb ->> 'order_id')::uuid));
+select private.process_payment_events();
+select is((select payment_status::text from public.orders where id = (tests.v('o10')::jsonb ->> 'order_id')::uuid), 'failed', 'payment.failed marks the attempt failed');
+select tests.ingest_rzp('rzp_evt_2', tests.rzp_event('payment.captured', 'order_TestRzp00001', 1, (tests.v('o10')::jsonb ->> 'order_id')::uuid));
+select private.process_payment_events();
+select is((select payment_status::text from public.orders where id = (tests.v('o10')::jsonb ->> 'order_id')::uuid), 'failed', 'a wrong amount is not marked paid');
+select ok(exists (select 1 from public.order_events where order_id = (tests.v('o10')::jsonb ->> 'order_id')::uuid and type = 'payment.mismatch'), 'and is flagged');
+select tests.ingest_rzp('rzp_evt_3', tests.rzp_event('payment.captured', 'order_TestRzp00001', (tests.v('o10')::jsonb ->> 'total_cents')::int, (tests.v('o10')::jsonb ->> 'order_id')::uuid));
+select is(tests.ingest_rzp('rzp_evt_3', '{"event":"payment.captured"}') ->> 'duplicate', 'true', 'Razorpay redeliveries are no-ops');
+select private.process_payment_events();
+select results_eq(format($$ select status::text, payment_status::text from public.orders where id = %L $$, tests.v('o10')::jsonb ->> 'order_id'),
+  $$ values ('confirmed', 'paid') $$, 'payment.captured confirms the order');
+select is((select raw ->> 'id' from public.payments where provider_ref = 'order_TestRzp00001'), 'pay_' || md5('payment.captured' || 'order_TestRzp00001'),
+  'the Razorpay payment id is kept for refunds');
+select tests.ingest_rzp('rzp_evt_4', tests.rzp_event('payment.failed', 'order_TestRzp00001', 1, (tests.v('o10')::jsonb ->> 'order_id')::uuid));
+select private.process_payment_events();
+select is((select payment_status::text from public.orders where id = (tests.v('o10')::jsonb ->> 'order_id')::uuid), 'paid', 'a late failure never undoes a Razorpay payment');
+
+-- order.paid arriving before the storefront attached the order: found by notes.order_id
+select tests.as_anon();
+select tests.set('g11', tests.guest_cart('v3', 1));
+select tests.set('o11', tests.place(gen_random_uuid()::text, 'razorpay', 'standard', tests.v('g11'))::text);
+select tests.as_postgres();
+select tests.ingest_rzp('rzp_evt_5', jsonb_build_object('entity', 'event', 'event', 'order.paid', 'payload', jsonb_build_object(
+  'order', jsonb_build_object('entity', jsonb_build_object('id', 'order_TestRzp00002', 'amount_paid', (tests.v('o11')::jsonb ->> 'total_cents')::int,
+    'currency', 'USD', 'notes', jsonb_build_object('order_id', tests.v('o11')::jsonb ->> 'order_id'))))));
+select private.process_payment_events();
+select is((select payment_status::text from public.orders where id = (tests.v('o11')::jsonb ->> 'order_id')::uuid), 'paid', 'order.paid works before the attach step');
+select is((select provider_ref from public.payments where order_id = (tests.v('o11')::jsonb ->> 'order_id')::uuid), 'order_TestRzp00002', 'and attaches the Razorpay order');
+
+-- Unpaid Razorpay orders expire like Stripe ones
+select tests.as_anon();
+select tests.set('g12', tests.guest_cart('v3', 1));
+select tests.set('o12', tests.place(gen_random_uuid()::text, 'razorpay', 'standard', tests.v('g12'))::text);
+select tests.as_postgres();
+update public.inventory_reservations set expires_at = now() - interval '1 minute' where order_id = (tests.v('o12')::jsonb ->> 'order_id')::uuid;
+select private.expire_unpaid_orders();
+select is((select status::text from public.orders where id = (tests.v('o12')::jsonb ->> 'order_id')::uuid), 'cancelled', 'unpaid Razorpay orders expire');
+update public.store_settings set card_provider = 'stripe';
 
 select * from finish();
 rollback;

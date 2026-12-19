@@ -10,12 +10,22 @@ export {
 } from "./management-api";
 export { revalidateStorefront, type RevalidateResult } from "./revalidate";
 export {
+  ONLINE_PROVIDERS,
+  RazorpayError,
+  configuredPaymentProviders,
+  createRazorpayProvider,
   createStripeProvider,
-  getStripeProvider,
+  getPaymentProvider,
+  isOnlineProvider,
+  paymentPublicKey,
+  razorpayConfigFromEnv,
   stripeClientOptions,
   stripeConfigFromEnv,
   type CreatePaymentInput,
+  type OnlineProvider,
   type PaymentProviderClient,
   type PaymentSession,
+  type RazorpayConfig,
+  type RefundResult,
   type StripeConfig,
 } from "./payments";

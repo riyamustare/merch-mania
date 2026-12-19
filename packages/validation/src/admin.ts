@@ -16,7 +16,8 @@ export const PAYMENT_STATUS_VALUES = ["pending", "authorized", "paid", "partiall
 export const FULFILLMENT_STATUS_VALUES = [
   "unfulfilled", "packed", "shipped", "delivered", "ready_for_pickup", "picked_up", "returned", "cancelled",
 ] as const;
-export const PAYMENT_PROVIDERS = ["stripe", "cod"] as const;
+export const PAYMENT_PROVIDERS = ["stripe", "razorpay", "cod"] as const;
+export const ONLINE_PAYMENT_PROVIDERS = ["stripe", "razorpay"] as const;
 export const STOCK_REASON_CODES = ["received", "correction", "damaged", "lost", "returned", "transfer", "import"] as const;
 
 // --------------------------------------------------------------------- lists
@@ -152,6 +153,14 @@ export const orderDeliveryUpdate = z.object({
   slotId: optional(uuid),
   pickupLocationId: optional(uuid),
 });
+
+/** Settings → Payments: which gateway new checkouts use, and what is offered at all. */
+export const paymentSettings = z.object({
+  cardEnabled: z.boolean(),
+  cardProvider: z.enum(ONLINE_PAYMENT_PROVIDERS),
+  codEnabled: z.boolean(),
+});
+export type PaymentSettingsInput = z.infer<typeof paymentSettings>;
 
 export const manualOrder = z
   .object({

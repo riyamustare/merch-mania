@@ -39,8 +39,9 @@ docker compose -f infra/docker-compose.dev.yml up -d
 
 The compose file runs Redis behind an Upstash-compatible REST shim (http://127.0.0.1:8079, token
 `local-upstash-token`), used for rate limits and the settings cache, and
-[stripe-mock](https://github.com/stripe/stripe-mock) on http://127.0.0.1:12111 for card payments
-(`STRIPE_API_BASE`; leave it empty to use real Stripe test keys).
+[stripe-mock](https://github.com/stripe/stripe-mock) on http://127.0.0.1:12111 for Stripe payments
+(`STRIPE_API_BASE`; leave it empty to use real Stripe test keys), and our Razorpay mock on
+http://127.0.0.1:12112 (`RAZORPAY_API_BASE`; leave it empty to use real Razorpay test keys).
 
 ```bash
 supabase db reset
@@ -54,9 +55,10 @@ to Storage separately:
 pnpm db:seed-images
 ```
 
-The edge functions (cache revalidation worker, Stripe webhook) read `supabase/functions/.env`. Copy the
-example before `supabase start`; its `REVALIDATE_SECRET` must match the storefront's, and
-`STRIPE_WEBHOOK_SECRET` must be the signing secret of your Stripe webhook endpoint (or of `stripe listen`):
+The edge functions (cache revalidation worker, Stripe and Razorpay webhooks) read
+`supabase/functions/.env`. Copy the example before `supabase start`; its `REVALIDATE_SECRET` must match
+the storefront's, `STRIPE_WEBHOOK_SECRET` must be the signing secret of your Stripe webhook endpoint (or
+of `stripe listen`), and `RAZORPAY_WEBHOOK_SECRET` the secret you set on your Razorpay webhook:
 
 ```bash
 cp supabase/functions/.env.example supabase/functions/.env
@@ -174,11 +176,13 @@ enrol; after that, every sign-in asks for a code. Admin sessions end after 30 mi
   can never both take the last unit, slot place or code use. Card orders reserve stock for
   `reservation_ttl_minutes` (15); unpaid orders are cancelled by pg_cron every minute and release their
   stock, slot and discount usage. COD orders are confirmed immediately.
-- **Payments:** Stripe PaymentIntents are created on the pay page with idempotency key `order-<id>` and
-  the order's amount. The `stripe-webhook` edge function verifies the signature, stores the event once
-  (`webhook_events.event_id` is unique) and queues it; pg_cron applies queued events every 5 seconds,
-  idempotently, with retries and a dead-letter archive. A payment that arrives after its order expired
-  is recorded and flagged for refund, not silently accepted.
+- **Payments:** online payment goes through Stripe or Razorpay, whichever the Owner picked in admin →
+  Settings → Payments (see "Payment gateways" below). The pay page starts the payment with the order's
+  amount: a Stripe PaymentIntent (idempotency key `order-<id>`) or a Razorpay order (reused if one is
+  already attached). The `stripe-webhook` and `razorpay-webhook` edge functions verify the signature,
+  store the event once (`webhook_events (provider, event_id)` is unique) and queue it; pg_cron applies
+  queued events every 5 seconds, idempotently, with retries and a dead-letter archive. A payment that
+  arrives after its order expired is recorded and flagged for refund, not silently accepted.
 - **Errors:** cart and checkout RPCs raise SQLSTATE `P0001` with a stable code (`out_of_stock`,
   `price_changed`, `slot_full`, …) and JSON detail. The route handlers map codes to HTTP statuses and the
   page shows a friendly message.
@@ -222,8 +226,9 @@ enrol; after that, every sign-in asks for a code. Admin sessions end after 30 mi
   refreshed concurrently by pg_cron every 5 minutes. The page shows when they were last refreshed.
 - **Refunds:**
   - Choose items or an amount, give a reason, and optionally restock shipped items.
-  - The refund is recorded first (idempotency key from the form), then sent to Stripe with idempotency
-    key `refund-<id>`, then finalized.
+  - The refund is recorded first (idempotency key from the form), then sent to the gateway that took
+    the payment (Stripe with idempotency key `refund-<id>`; Razorpay with our refund id in the notes,
+    checked before every attempt), then finalized.
   - A provider failure leaves it `pending` with a Retry button.
   - COD refunds are finalized immediately (cash is returned outside the system).
   - Cancelling releases reserved stock and voids or refunds the payment.
@@ -246,3 +251,37 @@ enrol; after that, every sign-in asks for a code. Admin sessions end after 30 mi
   - Drag to reorder; arrow buttons for the keyboard.
 - **Live new-order feed:** Supabase Realtime on `orders` inserts. RLS decides who receives them (staff
   with `orders.read`).
+
+## Payment gateways: Stripe or Razorpay
+
+Checkout takes online payment through one gateway at a time. The Owner picks it in **admin → Settings →
+Payments** (Owner-only, `settings.payments`). The switch applies to new checkouts at once. Every order
+remembers the gateway it was paid with, so refunds and cancellations of older orders still go to the
+right one after you switch. Cash on delivery is switched on or off on the same page.
+
+The code needs no changes to use either gateway: set its keys, point its webhook at the edge function,
+and select it.
+
+| | Stripe | Razorpay |
+|---|---|---|
+| Storefront + admin env | `STRIPE_SECRET_KEY`, `NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY` | `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET` |
+| Webhook URL | `https://<project>.supabase.co/functions/v1/stripe-webhook` | `https://<project>.supabase.co/functions/v1/razorpay-webhook` |
+| Webhook events | `payment_intent.succeeded`, `.payment_failed`, `.canceled` | `payment.captured`, `payment.failed`, `order.paid` |
+| Webhook secret | `supabase secrets set STRIPE_WEBHOOK_SECRET=whsec_…` | `supabase secrets set RAZORPAY_WEBHOOK_SECRET=…` |
+| Shopper pays with | Stripe Payment Element (cards, wallets) | Razorpay Checkout (cards, UPI, netbanking, wallets) |
+
+Leave `STRIPE_API_BASE` and `RAZORPAY_API_BASE` empty outside local development. The settings page shows
+whether each gateway's keys are set on the admin server, and refuses to switch to a gateway without
+them. In Razorpay, turn on automatic capture (Account & Settings → Payment capture) so payments are
+captured and `payment.captured` is sent.
+
+**Store currency.** Razorpay sells in INR. The currency is `store_settings.currency` (default `USD`). It
+has no admin page yet, so set it once in the Supabase SQL editor:
+
+```sql
+update public.store_settings set currency = 'INR' where id;
+```
+
+Prices are stored as whole amounts in the currency's smallest unit (paise for INR), and changing the
+currency does not convert them. Enter or import your product prices in INR after switching.
+

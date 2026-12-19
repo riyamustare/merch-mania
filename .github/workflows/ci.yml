@@ -95,6 +95,12 @@ jobs:
       STRIPE_SECRET_KEY: sk_test_123
       STRIPE_API_BASE: http://127.0.0.1:12111
       NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY: pk_test_123
+      # Razorpay goes to our razorpay-mock (also in infra/docker-compose.dev.yml); its
+      # webhooks are signed by the tests with RAZORPAY_WEBHOOK_SECRET from
+      # supabase/functions/.env.example. Not secrets: test placeholders.
+      RAZORPAY_KEY_ID: rzp_test_ci
+      RAZORPAY_KEY_SECRET: ci_placeholder_secret
+      RAZORPAY_API_BASE: http://127.0.0.1:12112
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
@@ -106,7 +112,7 @@ jobs:
         with:
           version: latest
       - run: docker compose -f infra/docker-compose.dev.yml up -d
-      # Edge runtime stays on: the revalidation worker and the Stripe webhook are part of the e2e flow.
+      # Edge runtime stays on: the revalidation worker and the payment webhooks are part of the e2e flow.
       - name: Start Supabase (with edge functions)
         run: |
           cp supabase/functions/.env.example supabase/functions/.env

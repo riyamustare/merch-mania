@@ -75,7 +75,8 @@ export const checkoutQuoteInput = z.object({
 });
 export type CheckoutQuoteInput = z.infer<typeof checkoutQuoteInput>;
 
-export const paymentProvider = z.enum(["stripe", "cod"]);
+/** Stripe and Razorpay are online gateways; the store setting decides which one checkout offers. */
+export const paymentProvider = z.enum(["stripe", "razorpay", "cod"]);
 export type PaymentProvider = z.infer<typeof paymentProvider>;
 
 export const placeOrderInput = z

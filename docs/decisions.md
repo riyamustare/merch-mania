@@ -404,3 +404,30 @@ type, record id, action, date range, all keyset-paged. Actions written by functi
   projects, check that Realtime is enabled for the project.
 - Staff need `catalog.read` to list objects in `product-images` (a new Storage select policy). Public
   image delivery is unchanged.
+
+## Payment gateways
+
+### D55. Stripe or Razorpay: one active gateway, chosen in settings; every order keeps its own
+- `store_settings.card_provider` (`stripe` | `razorpay`) decides which gateway the quote offers, and
+  `place_order` / `admin_create_order` only accept what the quote offers, so it is the single switch.
+  `card_enabled` (renamed from `stripe_enabled`) turns online payment off altogether.
+- Orders and payments record their gateway (`orders.payment_provider`, `payments.provider`). Refunds,
+  cancellations and the pay page always use the order's gateway, never the current setting, so
+  switching gateways never strands an order.
+- Changing the payment columns needs `settings.payments` (Owner), enforced by a trigger as well as by
+  `admin_update_payment_settings`, because the row is otherwise editable with `settings.store`.
+- Razorpay has no idempotency keys. The pay page reuses the Razorpay order already attached to our
+  order, and a concurrent second one loses to "first attach wins". Refunds carry our refund id in
+  `notes` and the client looks for it before creating another, so a retry never pays out twice.
+- `payments.provider_ref` is the Razorpay order (`order_…`), known before payment, like a Stripe
+  PaymentIntent. The captured payment (`pay_…`) is kept in `payments.raw`; refunds look it up from the
+  order.
+- The Razorpay webhook signature (HMAC-SHA256 of the raw body) has no timestamp. Replays are harmless:
+  events are stored once per `X-Razorpay-Event-Id` and applying them is idempotent. Amount and currency
+  must match the order, as for Stripe.
+- The server talks to Razorpay over plain REST (no SDK), so tests inject `fetch` or use our mock
+  (`packages/server/src/test/razorpay-mock.ts`, also in `infra/docker-compose.dev.yml`). Like stripe-mock
+  (D41), it proves our requests and flows, not Razorpay's own: `checkout.razorpay.com` isn't reachable
+  from this build environment, so the Razorpay payment window and UPI/3-D Secure are not covered locally.
+  Before going live, pay once with real Razorpay test keys and check that the webhook arrives.
+

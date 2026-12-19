@@ -4,6 +4,9 @@ import { SUPABASE_URL } from "./env";
 
 /** Matches supabase/functions/.env(.example) and the CI functions env. */
 export const STRIPE_WEBHOOK_SECRET = process.env.STRIPE_WEBHOOK_SECRET ?? "whsec_local_test_secret";
+export const RAZORPAY_WEBHOOK_SECRET = process.env.RAZORPAY_WEBHOOK_SECRET ?? "local_razorpay_webhook_secret";
+/** The local Razorpay API mock (infra/docker-compose.dev.yml). */
+export const RAZORPAY_MOCK_URL = process.env.RAZORPAY_API_BASE ?? "http://127.0.0.1:12112";
 
 /**
  * An active product whose every variant is active, light enough for standard
@@ -77,6 +80,37 @@ export async function sendStripeEvent(type: string, object: Record<string, unkno
     body,
   });
   return { status: res.status, body: (await res.json()) as Record<string, unknown> };
+}
+
+/** Posts a Razorpay-signed event to the webhook edge function, as Razorpay would. */
+export async function sendRazorpayEvent(event: string, payload: Record<string, unknown>, secret = RAZORPAY_WEBHOOK_SECRET, eventId: string = randomUUID()) {
+  const body = JSON.stringify({ entity: "event", account_id: "acc_test", event, contains: Object.keys(payload), payload, created_at: Math.floor(Date.now() / 1000) });
+  const sig = createHmac("sha256", secret).update(body).digest("hex");
+  const res = await fetch(`${SUPABASE_URL}/functions/v1/razorpay-webhook`, {
+    method: "POST",
+    headers: { "content-type": "application/json", "x-razorpay-signature": sig, "x-razorpay-event-id": eventId },
+    body,
+  });
+  return { status: res.status, body: (await res.json()) as Record<string, unknown> };
+}
+
+/** The shopper pays (or fails) in Razorpay's window: the mock records a payment for the order. */
+export async function payRazorpayOrder(razorpayOrderId: string, status: "captured" | "failed" = "captured") {
+  const res = await fetch(`${RAZORPAY_MOCK_URL}/_mock/orders/${razorpayOrderId}/pay`, { method: "POST", body: JSON.stringify({ status }) });
+  if (!res.ok) throw new Error(`razorpay mock: HTTP ${String(res.status)}`);
+  return ((await res.json()) as { payment: Record<string, unknown> }).payment;
+}
+
+/** Sets the gateway new checkouts use, bypassing the admin UI (for cleanup). */
+export async function setCardProvider(provider: "stripe" | "razorpay") {
+  const { error } = await service.from("store_settings").update({ card_provider: provider, card_enabled: true }).eq("id", true);
+  if (error) throw error;
+}
+
+/** The store currency (seed: USD). Razorpay stores normally use INR. */
+export async function setStoreCurrency(currency: string) {
+  const { error } = await service.from("store_settings").update({ currency }).eq("id", true);
+  if (error) throw error;
 }
 
 export async function orderPayment(orderId: string) {

@@ -33,7 +33,7 @@ const MESSAGES: Record<string, string> = {
   negative_stock: "Stock can't go below zero.",
   below_reserved: "Stock can't go below what's reserved for open orders.",
   provider_error: "The payment provider didn't accept the refund. It's saved as pending: retry from the order.",
-  stripe_not_configured: "Card payments aren't configured.",
+  gateway_not_configured: "This order's payment gateway has no API keys configured on the admin server.",
   slug_taken: "That URL handle is already used. Pick another.",
   sku_taken: "That SKU is already used by another variant.",
   duplicate: "That already exists.",

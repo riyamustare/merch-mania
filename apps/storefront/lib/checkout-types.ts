@@ -3,6 +3,15 @@
  * friendly text for their error codes. Client-safe: no server imports.
  */
 
+/** Online gateways (Stripe or Razorpay, whichever the store has switched on) and cash on delivery. */
+export type PaymentProviderName = "stripe" | "razorpay" | "cod";
+export const isOnlinePayment = (p: string): p is "stripe" | "razorpay" => p === "stripe" || p === "razorpay";
+export const PROVIDER_LABEL: Record<PaymentProviderName, string> = {
+  stripe: "Card",
+  razorpay: "Card, UPI or netbanking",
+  cod: "Cash on delivery",
+};
+
 export interface CartImage {
   path: string;
   alt: string | null;
@@ -119,7 +128,7 @@ export interface Quote {
   tax_mode: "inclusive" | "exclusive";
   tax_cents: number;
   total_cents: number;
-  payment_providers: ("stripe" | "cod")[];
+  payment_providers: PaymentProviderName[];
   problems: QuoteProblem[];
 }
 
@@ -130,10 +139,24 @@ export interface OrderResult {
   access_token: string;
   status: string;
   payment_status: string;
-  payment_provider: "stripe" | "cod";
+  payment_provider: PaymentProviderName;
   total_cents: number;
   currency: string;
   replayed: boolean;
+}
+
+/** What the pay page needs to open the gateway's payment form (POST /api/orders/[id]/payment). */
+export interface PaymentStart {
+  provider: "stripe" | "razorpay";
+  /** Stripe: the PaymentIntent client secret. Razorpay: the Razorpay order id. */
+  clientSecret: string;
+  /** Stripe publishable key, or Razorpay key id. Empty when not configured. */
+  publicKey: string;
+  amountCents: number;
+  currency: string;
+  orderNumber: string;
+  email: string | null;
+  phone: string | null;
 }
 
 export interface OrderLookup extends OrderResult {

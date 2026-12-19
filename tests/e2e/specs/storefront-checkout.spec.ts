@@ -5,11 +5,16 @@ import {
   buyableProduct,
   clearAccountCart,
   orderPayment,
+  payRazorpayOrder,
   profileIdByEmail,
+  sendRazorpayEvent,
   sendStripeEvent,
   setAccountDelivery,
+  setCardProvider,
+  setStoreCurrency,
 } from "../lib/checkout";
-import { STOREFRONT_URL } from "../lib/env";
+import { ADMIN_URL, STOREFRONT_URL } from "../lib/env";
+import { loginStaffWithNewTotp } from "../lib/staff";
 
 test.beforeEach(flushRedis);
 
@@ -179,5 +184,87 @@ test.describe("storefront: cart and checkout", () => {
       data: { variantId: "00000000-0000-4000-8000-000000000001", qty: 1 },
     });
     expect(res.status()).toBe(403);
+  });
+});
+
+test.describe("payments: switching the gateway to Razorpay and back", () => {
+  // A Razorpay store sells in INR, so this runs in INR; the seed data is USD.
+  test.beforeEach(async () => { await setStoreCurrency("INR"); await flushRedis(); });
+  test.afterEach(async () => { await setCardProvider("stripe"); await setStoreCurrency("USD"); await flushRedis(); });
+
+  test("owner switches to Razorpay; a guest pays through Razorpay; staff refund it there; switching back restores Stripe", async ({ page, browser }) => {
+    // The owner switches the gateway (Settings → Payments, Owner-only).
+    await loginStaffWithNewTotp(page, "owner@example.com");
+    await page.goto(`${ADMIN_URL}/settings/payments`);
+    await expect(page.getByRole("region", { name: "Online payment" })).toContainText("Keys set");
+    await page.getByTestId("gateway-razorpay").check();
+    await expect(page.getByText(/Razorpay accounts take INR by default/)).toHaveCount(0); // INR store: no currency warning
+    await page.getByRole("button", { name: "Save" }).click();
+    await expect(page.getByRole("status").filter({ hasText: "Saved." })).toContainText("New checkouts now pay online with Razorpay");
+
+    // A guest checks out: checkout now offers Razorpay instead of Stripe.
+    const shopper = await browser.newPage();
+    const product = await buyableProduct();
+    await addToCartFromProductPage(shopper, product.slug);
+    await shopper.goto(`${STOREFRONT_URL}/checkout`);
+    await fillGuestCheckout(shopper, `rzp-${String(Date.now())}@example.com`);
+    await shopper.getByTestId("method-standard").check();
+    await expect(shopper.getByTestId("provider-stripe")).toHaveCount(0);
+    await shopper.getByTestId("provider-razorpay").check();
+    await expect(shopper.getByTestId("place-order")).toHaveText("Continue to payment");
+    await expect(shopper.getByTestId("total")).toContainText("₹");
+    await shopper.getByTestId("place-order").click();
+
+    await expect(shopper).toHaveURL(/\/checkout\/pay\/[0-9a-f-]+\?t=/);
+    const orderId = /\/checkout\/pay\/([0-9a-f-]+)/.exec(shopper.url())?.[1] ?? "";
+    // The pay page created a Razorpay order (the local mock) and attached it.
+    await expect.poll(async () => (await orderPayment(orderId)).provider_ref, { timeout: 15_000 }).toMatch(/^order_/);
+    const payment = await orderPayment(orderId);
+    expect(payment.provider).toBe("razorpay");
+    expect(payment.currency).toBe("INR");
+    await expect(shopper.getByTestId("pay-amount")).toContainText("₹");
+
+    // The shopper pays in Razorpay's window; Razorpay calls our webhook.
+    const paid = await payRazorpayOrder(payment.provider_ref ?? "");
+    const eventPayload = { payment: { entity: paid } };
+    expect((await sendRazorpayEvent("payment.captured", eventPayload, "wrong_secret")).status).toBe(400);
+    const eventId = `evt_${String(Date.now())}`;
+    expect(await sendRazorpayEvent("payment.captured", eventPayload, undefined, eventId)).toEqual({ status: 200, body: { received: true, duplicate: false } });
+    expect((await sendRazorpayEvent("payment.captured", eventPayload, undefined, eventId)).body.duplicate).toBe(true);
+
+    const { data: order } = await service.from("orders").select("access_token, total_cents").eq("id", orderId).single();
+    await shopper.goto(`${STOREFRONT_URL}/orders/${orderId}?t=${order?.access_token ?? ""}`);
+    await expect(shopper.getByTestId("payment-status")).toContainText("Card, UPI or netbanking · Paid", { timeout: 30_000 });
+    await expect(shopper.getByTestId("order-status")).toHaveText("Confirmed");
+    await shopper.close();
+
+    // Switch back to Stripe before refunding: the refund must still go to Razorpay.
+    await page.goto(`${ADMIN_URL}/settings/payments`);
+    await page.getByTestId("gateway-stripe").check();
+    await page.getByRole("button", { name: "Save" }).click();
+    await expect(page.getByRole("status").filter({ hasText: "Saved." })).toContainText("New checkouts now pay online with Stripe");
+
+    await page.goto(`${ADMIN_URL}/orders/${orderId}`);
+    await expect(page.getByTestId("payment-status")).toHaveText("Paid");
+    await expect(page.getByText("Razorpay", { exact: true }).first()).toBeVisible();
+    await page.getByRole("button", { name: "Refund", exact: true }).click();
+    await page.getByLabel(/^Amount/).fill(((order?.total_cents ?? 0) / 100).toFixed(2));
+    await page.getByLabel("Reason").fill("Changed mind");
+    await page.getByRole("button", { name: /^Refund ₹/ }).click();
+    await expect(page.getByTestId("refund-list")).toContainText("Succeeded");
+    await expect(page.getByTestId("payment-status")).toHaveText("Refunded");
+    const { data: refunds } = await service.from("refunds").select("status, provider_ref").eq("order_id", orderId);
+    expect(refunds?.map((r) => r.status)).toEqual(["succeeded"]);
+    expect(refunds?.[0]?.provider_ref).toMatch(/^rfnd_/);
+
+    // New checkouts offer Stripe again.
+    const next = await browser.newPage();
+    await addToCartFromProductPage(next, product.slug);
+    await next.goto(`${STOREFRONT_URL}/checkout`);
+    await fillGuestCheckout(next, `stripe-again-${String(Date.now())}@example.com`);
+    await next.getByTestId("method-standard").check();
+    await expect(next.getByTestId("provider-stripe")).toBeVisible();
+    await expect(next.getByTestId("provider-razorpay")).toHaveCount(0);
+    await next.close();
   });
 });
